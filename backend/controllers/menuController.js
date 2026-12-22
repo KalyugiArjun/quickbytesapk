@@ -139,6 +139,11 @@ export const toggleAvailability = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Item not found' });
     }
 
+    const restaurant = await Restaurant.findOne({ ownerId: req.user._id });
+    if (!restaurant || item.restaurantId.toString() !== restaurant._id.toString()) {
+      return res.status(403).json({ success: false, message: 'Not authorized to update availability for this item' });
+    }
+
     item.isAvailable = !item.isAvailable;
     await item.save();
 

@@ -1,9 +1,20 @@
 import Order from '../models/Order.js';
 import Restaurant from '../models/Restaurant.js';
+import MenuItem from '../models/MenuItem.js';
 import User from '../models/User.js';
 import Notification from '../models/Notification.js';
 import Coupon from '../models/Coupon.js';
 import { sendEmail } from '../utils/emailService.js';
+
+// Allowed order status state machine transitions
+export const ALLOWED_STATUS_TRANSITIONS = {
+  placed: ['confirmed', 'cancelled'],
+  confirmed: ['preparing', 'cancelled'],
+  preparing: ['out_for_delivery', 'cancelled'],
+  out_for_delivery: ['delivered'],
+  delivered: [],
+  cancelled: []
+};
 
 // Generate unique order number (e.g., QB-49281)
 const generateOrderNumber = () => {
@@ -15,46 +26,175 @@ const generateOrderNumber = () => {
 // @access  Private (Customer)
 export const createOrder = async (req, res, next) => {
   try {
+    // Intentionally ignore any client-supplied price, subtotal, deliveryFee, tax, discount, or totalAmount
     const {
       restaurantId,
       items,
-      subtotal,
-      deliveryFee,
-      tax,
-      discount,
-      totalAmount,
       appliedCoupon,
+      deliveryType,
       deliveryAddress,
       paymentMethod,
       orderNotes
     } = req.body;
 
-    if (!items || items.length === 0) {
+    if (!restaurantId) {
+      return res.status(400).json({ success: false, message: 'Restaurant ID is required' });
+    }
+
+    if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ success: false, message: 'Your cart is empty' });
     }
+
+    const allowedPaymentMethods = ['COD', 'CARD', 'UPI', 'WALLET'];
+    const safePaymentMethod = allowedPaymentMethods.includes(paymentMethod) ? paymentMethod : 'COD';
 
     const restaurant = await Restaurant.findById(restaurantId);
     if (!restaurant) {
       return res.status(404).json({ success: false, message: 'Restaurant not found' });
     }
 
-    // Check wallet balance if paymentMethod is WALLET
-    if (paymentMethod === 'WALLET') {
-      const customer = await User.findById(req.user.id);
-      if (customer.walletBalance < totalAmount) {
+    // Recompute every line item price & subtotal strictly from MongoDB
+    const verifiedItems = [];
+    let serverSubtotal = 0;
+
+    for (const reqItem of items) {
+      if (!reqItem || !reqItem.menuItemId) {
+        return res.status(400).json({ success: false, message: 'Each cart item must include a valid menuItemId' });
+      }
+
+      const quantity = Number(reqItem.quantity);
+      if (!Number.isInteger(quantity) || quantity < 1) {
+        return res.status(400).json({ success: false, message: 'Item quantity must be a positive integer' });
+      }
+
+      const menuItem = await MenuItem.findOne({
+        _id: reqItem.menuItemId,
+        restaurantId: restaurant._id
+      });
+
+      if (!menuItem) {
         return res.status(400).json({
           success: false,
-          message: `Insufficient QuickBite wallet balance (₹${customer.walletBalance.toFixed(2)}). Please choose another payment method or top up.`
+          message: 'One or more items do not exist or belong to a different restaurant'
         });
       }
-      customer.walletBalance -= totalAmount;
-      await customer.save();
+
+      if (!menuItem.isAvailable) {
+        return res.status(400).json({
+          success: false,
+          message: `"${menuItem.name}" is currently unavailable`
+        });
+      }
+
+      const baseUnitPrice =
+        menuItem.discountPrice !== null &&
+        menuItem.discountPrice !== undefined &&
+        menuItem.discountPrice >= 0 &&
+        menuItem.discountPrice < menuItem.price
+          ? Number(menuItem.discountPrice)
+          : Number(menuItem.price);
+
+      // Verify selected add-ons strictly against DB prices
+      const verifiedAddOns = [];
+      let addOnsTotal = 0;
+      if (Array.isArray(reqItem.selectedAddOns)) {
+        for (const reqAddOn of reqItem.selectedAddOns) {
+          const dbAddOn = (menuItem.addOns || []).find((a) => a.name === reqAddOn?.name);
+          if (!dbAddOn) {
+            return res.status(400).json({
+              success: false,
+              message: `Invalid add-on "${reqAddOn?.name || ''}" for "${menuItem.name}"`
+            });
+          }
+          verifiedAddOns.push({ name: dbAddOn.name, price: Number(dbAddOn.price) });
+          addOnsTotal += Number(dbAddOn.price);
+        }
+      }
+
+      const unitPrice = Number((baseUnitPrice + addOnsTotal).toFixed(2));
+      serverSubtotal += unitPrice * quantity;
+
+      verifiedItems.push({
+        menuItemId: menuItem._id,
+        name: menuItem.name,
+        price: unitPrice,
+        quantity,
+        image: menuItem.image,
+        isVeg: menuItem.isVeg,
+        selectedAddOns: verifiedAddOns,
+        specialInstructions: typeof reqItem.specialInstructions === 'string' ? reqItem.specialInstructions : ''
+      });
     }
 
-    // Increment coupon usedCount if applied
-    if (appliedCoupon && appliedCoupon.code) {
+    serverSubtotal = Number(serverSubtotal.toFixed(2));
+
+    // Delivery fee & tax calculated strictly on server
+    const isPickup = deliveryType === 'pickup';
+    const serverDeliveryFee = isPickup ? 0 : Number(restaurant.deliveryFee ?? 35);
+    const serverTax = Math.round(serverSubtotal * 0.05); // 5% GST
+
+    // Validate coupon & calculate discount strictly from DB
+    let serverDiscount = 0;
+    let verifiedCoupon = null;
+    const rawCouponCode = appliedCoupon?.code || req.body.couponCode;
+
+    if (rawCouponCode) {
+      const normalizedCode = String(rawCouponCode).toUpperCase().trim();
+      const coupon = await Coupon.findOne({ code: normalizedCode, isActive: true });
+
+      if (!coupon) {
+        return res.status(400).json({ success: false, message: 'Invalid or inactive coupon code' });
+      }
+      if (new Date() > new Date(coupon.validUntil)) {
+        return res.status(400).json({ success: false, message: 'This coupon has expired' });
+      }
+      if (coupon.usedCount >= coupon.usageLimit) {
+        return res.status(400).json({ success: false, message: 'Coupon usage limit reached' });
+      }
+      if (serverSubtotal < coupon.minOrderValue) {
+        return res.status(400).json({
+          success: false,
+          message: `Minimum order value of ₹${coupon.minOrderValue} required for coupon ${coupon.code}`
+        });
+      }
+
+      if (coupon.discountType === 'percentage') {
+        serverDiscount = (serverSubtotal * coupon.discountValue) / 100;
+        if (coupon.maxDiscount && serverDiscount > coupon.maxDiscount) {
+          serverDiscount = coupon.maxDiscount;
+        }
+      } else {
+        serverDiscount = coupon.discountValue;
+      }
+
+      serverDiscount = Number(Math.min(serverDiscount, serverSubtotal).toFixed(2));
+      verifiedCoupon = { code: coupon.code, discount: serverDiscount };
+    }
+
+    const serverTotalAmount = Number(
+      Math.max(0, serverSubtotal + serverDeliveryFee + serverTax - serverDiscount).toFixed(2)
+    );
+
+    // Check & atomically deduct wallet balance if paymentMethod is WALLET
+    if (safePaymentMethod === 'WALLET') {
+      const updatedCustomer = await User.findOneAndUpdate(
+        { _id: req.user.id, walletBalance: { $gte: serverTotalAmount } },
+        { $inc: { walletBalance: -serverTotalAmount } },
+        { new: true }
+      );
+      if (!updatedCustomer) {
+        const customer = await User.findById(req.user.id);
+        return res.status(400).json({
+          success: false,
+          message: `Insufficient QuickBite wallet balance (₹${(customer?.walletBalance || 0).toFixed(2)}). Please choose another payment method or top up.`
+        });
+      }
+    }
+
+    // Increment coupon usedCount only after all validations & wallet check succeed
+    if (verifiedCoupon) {
       await Coupon.findOneAndUpdate(
-        { code: appliedCoupon.code.toUpperCase() },
+        { code: verifiedCoupon.code },
         { $inc: { usedCount: 1 } }
       );
     }
@@ -62,20 +202,24 @@ export const createOrder = async (req, res, next) => {
     const orderNumber = generateOrderNumber();
     const estDelivery = new Date(Date.now() + (restaurant.deliveryTimeMinutes || 30) * 60 * 1000);
 
+    // Online / UPI / COD remain 'pending' until payment is actually verified.
+    // Only WALLET is marked 'paid' because server verified & deducted balance atomically above.
+    const paymentStatus = safePaymentMethod === 'WALLET' ? 'paid' : 'pending';
+
     const order = await Order.create({
       orderNumber,
       customerId: req.user.id,
-      restaurantId,
-      items,
-      subtotal,
-      deliveryFee: deliveryFee || 0,
-      tax: tax || 0,
-      discount: discount || 0,
-      totalAmount,
-      appliedCoupon,
+      restaurantId: restaurant._id,
+      items: verifiedItems,
+      subtotal: serverSubtotal,
+      deliveryFee: serverDeliveryFee,
+      tax: serverTax,
+      discount: serverDiscount,
+      totalAmount: serverTotalAmount,
+      appliedCoupon: verifiedCoupon || undefined,
       deliveryAddress,
-      paymentMethod,
-      paymentStatus: paymentMethod === 'COD' ? 'pending' : 'paid',
+      paymentMethod: safePaymentMethod,
+      paymentStatus,
       orderStatus: 'placed',
       orderNotes: orderNotes || '',
       estimatedDeliveryTime: estDelivery,
@@ -101,7 +245,7 @@ export const createOrder = async (req, res, next) => {
     await Notification.create({
       userId: restaurant.ownerId,
       title: 'New Order Received! 🔔',
-      message: `New Order #${orderNumber} for ₹${totalAmount.toFixed(2)} is waiting for confirmation.`,
+      message: `New Order #${orderNumber} for ₹${serverTotalAmount.toFixed(2)} is waiting for confirmation.`,
       type: 'order',
       link: `/vendor/orders`
     });
@@ -117,7 +261,7 @@ export const createOrder = async (req, res, next) => {
           <p>Thank you for ordering with <strong>QuickBite</strong>! Your delicious meal from <strong>${restaurant.name}</strong> is being processed.</p>
           <hr style="border-color: #333;" />
           <p><strong>Order Number:</strong> ${orderNumber}</p>
-          <p><strong>Total Amount:</strong> ₹${totalAmount.toFixed(2)}</p>
+          <p><strong>Total Amount:</strong> ₹${serverTotalAmount.toFixed(2)}</p>
           <p><strong>Delivery Address:</strong> ${deliveryAddress.street}, ${deliveryAddress.city}</p>
           <p><strong>Estimated Delivery:</strong> ~${restaurant.deliveryTimeMinutes || 30} mins</p>
           <br />
@@ -168,12 +312,23 @@ export const getOrderById = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
 
-    // Role security check: Customer can only view their own order, Vendor can view order for their restaurant, Admin can view all
+    // Role & ownership security check:
+    // Customer can only view their own order, Vendor can only view orders for their own restaurant, Admin can view all
     if (
       req.user.role === 'customer' &&
       order.customerId._id.toString() !== req.user.id
     ) {
       return res.status(403).json({ success: false, message: 'Not authorized to view this order' });
+    }
+
+    if (req.user.role === 'vendor') {
+      const vendorRestaurant = await Restaurant.findOne({ ownerId: req.user._id });
+      const orderRestaurantId = order.restaurantId?._id
+        ? order.restaurantId._id.toString()
+        : order.restaurantId?.toString();
+      if (!vendorRestaurant || orderRestaurantId !== vendorRestaurant._id.toString()) {
+        return res.status(403).json({ success: false, message: 'Not authorized to view this order' });
+      }
     }
 
     res.status(200).json({
@@ -197,13 +352,30 @@ export const updateOrderStatus = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
 
-    const validStatuses = ['placed', 'confirmed', 'preparing', 'out_for_delivery', 'delivered', 'cancelled'];
+    // Vendor ownership check: vendors can only update orders for their own restaurant
+    if (req.user.role === 'vendor') {
+      const vendorRestaurant = await Restaurant.findOne({ ownerId: req.user._id });
+      if (!vendorRestaurant || order.restaurantId.toString() !== vendorRestaurant._id.toString()) {
+        return res.status(403).json({ success: false, message: 'Not authorized to update status for this order' });
+      }
+    }
+
+    const validStatuses = Object.keys(ALLOWED_STATUS_TRANSITIONS);
     if (!validStatuses.includes(status)) {
-      return res.status(400).json({ success: false, message: 'Invalid order status transition' });
+      return res.status(400).json({ success: false, message: 'Invalid order status value' });
+    }
+
+    const allowedNextStatuses = ALLOWED_STATUS_TRANSITIONS[order.orderStatus] || [];
+    if (!allowedNextStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid order status transition from '${order.orderStatus}' to '${status}'`
+      });
     }
 
     order.orderStatus = status;
-    if (status === 'delivered') {
+    // Only mark COD orders as paid upon delivery; online/UPI orders remain pending until payment gateway verification
+    if (status === 'delivered' && order.paymentMethod === 'COD') {
       order.paymentStatus = 'paid';
     }
     if (driverInfo) {
@@ -313,6 +485,10 @@ export const cancelOrder = async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'Not authorized to cancel this order' });
     }
 
+    if (order.orderStatus === 'cancelled') {
+      return res.status(400).json({ success: false, message: 'Order is already cancelled' });
+    }
+
     if (['preparing', 'out_for_delivery', 'delivered'].includes(order.orderStatus)) {
       return res.status(400).json({
         success: false,
@@ -328,8 +504,8 @@ export const cancelOrder = async (req, res, next) => {
       comment: reason || 'Cancelled by customer'
     });
 
-    // Refund wallet if paid by wallet
-    if (order.paymentMethod === 'WALLET') {
+    // Refund wallet only if actually paid via wallet
+    if (order.paymentMethod === 'WALLET' && order.paymentStatus === 'paid') {
       await User.findByIdAndUpdate(order.customerId, {
         $inc: { walletBalance: order.totalAmount }
       });

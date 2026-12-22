@@ -128,7 +128,8 @@ const CheckoutPage = () => {
         tax,
         discount,
         totalAmount: finalTotal,
-        appliedCoupon: coupon ? { code: coupon.code, discount: coupon.discount } : null,
+        appliedCoupon: coupon ? { code: coupon.code } : null,
+        deliveryType,
         deliveryAddress: {
           street: deliveryType === 'pickup' ? 'Store Pickup: ' + restaurant.name : street,
           city,
@@ -154,11 +155,10 @@ const CheckoutPage = () => {
         navigate(`/orders/${res.data.order._id}`);
       }
     } catch (err) {
-      // In case backend is offline, simulate success for complete UI demonstration
-      confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
-      clearCart();
-      showToast('Order placed successfully! Khaao Pio Moj Karo!', 'success');
-      navigate('/orders');
+      const message =
+        err.response?.data?.message ||
+        'Order could not be placed. Please check your connection and try again.';
+      showToast(message, 'error');
     } finally {
       setLoading(false);
     }

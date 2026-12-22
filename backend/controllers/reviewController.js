@@ -72,6 +72,11 @@ export const replyToReview = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Review not found' });
     }
 
+    const restaurant = await Restaurant.findOne({ ownerId: req.user._id });
+    if (!restaurant || review.restaurantId.toString() !== restaurant._id.toString()) {
+      return res.status(403).json({ success: false, message: 'Not authorized to reply to this review' });
+    }
+
     review.vendorReply = {
       comment,
       repliedAt: new Date()

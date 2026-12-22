@@ -20,6 +20,12 @@ import uploadRoutes from './routes/uploadRoutes.js';
 
 dotenv.config();
 
+// Fail fast if JWT_SECRET is missing
+if (!process.env.JWT_SECRET || !process.env.JWT_SECRET.trim()) {
+  console.error('FATAL ERROR: JWT_SECRET environment variable is not set. Server will not start.');
+  process.exit(1);
+}
+
 const app = express();
 const PORT = process.env.PORT || 5000;
 

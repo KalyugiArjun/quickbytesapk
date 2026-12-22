@@ -83,9 +83,12 @@ userSchema.methods.comparePassword = async function (enteredPassword) {
 
 // Generate JWT token
 userSchema.methods.getSignedJwtToken = function () {
+  if (!process.env.JWT_SECRET || !process.env.JWT_SECRET.trim()) {
+    throw new Error('JWT_SECRET environment variable is required');
+  }
   return jwt.sign(
     { id: this._id, role: this.role },
-    process.env.JWT_SECRET || 'quickbite_super_secret_jwt_key_2026',
+    process.env.JWT_SECRET,
     { expiresIn: process.env.JWT_EXPIRE || '30d' }
   );
 };
