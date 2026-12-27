@@ -33,6 +33,11 @@ const menuItemSchema = new mongoose.Schema(
       type: Number,
       default: null
     },
+    portionSize: {
+      type: String,
+      trim: true,
+      default: '1 Plate'
+    },
     image: {
       type: String,
       default: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80'
@@ -66,6 +71,14 @@ const menuItemSchema = new mongoose.Schema(
       type: Boolean,
       default: false
     },
+    showOnHome: {
+      type: Boolean,
+      default: true
+    },
+    homePriority: {
+      type: Number,
+      default: 0
+    },
     addOns: [
       {
         name: { type: String, required: true },
@@ -77,6 +90,9 @@ const menuItemSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+menuItemSchema.index({ restaurantId: 1, isAvailable: 1 });
+menuItemSchema.index({ showOnHome: 1, isAvailable: 1, homePriority: -1 });
 
 const MenuItem = mongoose.model('MenuItem', menuItemSchema);
 export default MenuItem;

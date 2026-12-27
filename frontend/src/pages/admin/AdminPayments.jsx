@@ -1,178 +1,180 @@
-import React, { useState } from 'react';
-import { DollarSign, ArrowDownRight, ArrowUpRight, CheckCircle2, Clock, RefreshCcw } from 'lucide-react';
-import Button from '../../components/common/Button';
+import React, { useState, useEffect } from 'react';
+import { IndianRupee, Download } from 'lucide-react';
+import api from '../../services/api';
 import Badge from '../../components/common/Badge';
-import { useToast } from '../../context/ToastContext';
+import Button from '../../components/common/Button';
+import { Skeleton } from '../../components/common/Skeleton';
+import { downloadCsv } from '../../utils/exportCsv';
 
 const AdminPayments = () => {
-  const { showToast } = useToast();
+  const [data, setData] = useState(null);
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const [settlements, setSettlements] = useState([
-    {
-      id: 'SET-901',
-      restaurantName: 'The Royal Dum Biryani & Kebabs',
-      bankAccount: 'HDFC •••• 4492',
-      period: '14 Nov - 20 Nov',
-      grossAmount: 48500,
-      commissionCut: 4850, // 10%
-      netPayout: 43650,
-      status: 'Paid',
-      date: '2026-11-21'
-    },
-    {
-      id: 'SET-902',
-      restaurantName: 'Crust & Craft Woodfired Pizza',
-      bankAccount: 'ICICI •••• 7711',
-      period: '14 Nov - 20 Nov',
-      grossAmount: 39200,
-      commissionCut: 3920, // 10%
-      netPayout: 35280,
-      status: 'Pending',
-      date: '2026-11-21'
-    },
-    {
-      id: 'SET-903',
-      restaurantName: 'Green Leaf Pure Veg Delights',
-      bankAccount: 'SBI •••• 1092',
-      period: '14 Nov - 20 Nov',
-      grossAmount: 52100,
-      commissionCut: 5210, // 10%
-      netPayout: 46890,
-      status: 'Paid',
-      date: '2026-11-20'
-    }
-  ]);
+  useEffect(() => {
+    Promise.all([api.get('/analytics/admin'), api.get('/orders/admin/all')])
+      .then(([resA, resO]) => {
+        if (resA.data?.success) setData(resA.data);
+        if (resO.data?.success) setOrders(resO.data.orders || []);
+      })
+      .finally(() => setLoading(false));
+  }, []);
 
-  const [refundRequests, setRefundRequests] = useState([
-    {
-      id: 'REF-301',
-      orderNumber: 'QB-44120',
-      customerName: 'Priya Mehta',
-      amount: 150,
-      reason: 'Late delivery due to road block',
-      status: 'Pending'
-    }
-  ]);
+  const formatCur = (val) => `₹${Math.round(Number(val || 0)).toLocaleString('en-IN')}`;
+  const metrics = data?.metrics || {};
+  const breakdown = data?.vendorEarningsBreakdown || [];
 
-  const handlePaySettlement = (id) => {
-    setSettlements((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, status: 'Paid' } : s))
+  const handleExportLedger = () => {
+    downloadCsv(
+      'thequickbites-payments-ledger.csv',
+      ['Order #', 'Vendor', 'Payment Method', 'Payment Status', 'Order Status', 'Amount'],
+      orders.map((o) => [
+        o.orderNumber,
+        o.restaurantId?.name || 'Stall',
+        o.paymentMethod,
+        o.paymentStatus,
+        o.orderStatus,
+        o.totalAmount
+      ])
     );
-    showToast('Vendor settlement dispatched to verified bank account!', 'success');
-  };
-
-  const handleProcessRefund = (id) => {
-    setRefundRequests((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status: 'Refunded' } : r))
-    );
-    showToast('Refund credited to customer QuickBite wallet!', 'success');
   };
 
   return (
-    <div style={{ padding: '30px', maxWidth: '1200px' }}>
-      <div style={{ marginBottom: '24px' }}>
-        <h1 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 6px 0' }}>
-          Payments, Settlements & Commission Management
-        </h1>
-        <p style={{ color: '#A3A3A3', fontSize: '14px', margin: 0 }}>
-          Manage merchant weekly settlements, handle dispute refund approvals, and audit take-rates.
-        </p>
-      </div>
-
-      {/* Vendor Settlements */}
-      <div style={{ backgroundColor: '#1C1C1C', border: '1px solid #333333', borderRadius: '14px', padding: '24px', marginBottom: '30px' }}>
-        <h3 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 16px 0', color: '#FFFFFF' }}>
-          Weekly Merchant Payout Settlements (10% Take Rate)
-        </h3>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {settlements.map((s) => (
-            <div
-              key={s.id}
-              style={{
-                backgroundColor: '#242424',
-                border: '1px solid #333333',
-                borderRadius: '10px',
-                padding: '16px 20px',
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '16px'
-              }}
-            >
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
-                  <span style={{ fontSize: '15px', fontWeight: 800, color: '#FFFFFF' }}>
-                    {s.restaurantName}
-                  </span>
-                  <Badge variant={s.status === 'Paid' ? 'success' : 'warning'}>{s.status}</Badge>
-                </div>
-                <div style={{ fontSize: '12px', color: '#A3A3A3' }}>
-                  Settlement ID: {s.id} • {s.period} • Bank: {s.bankAccount}
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: '16px', fontWeight: 900, color: '#22C55E' }}>
-                    ₹{s.netPayout.toLocaleString()}
-                  </div>
-                  <div style={{ fontSize: '11px', color: '#737373' }}>
-                    Gross ₹{s.grossAmount.toLocaleString()} (-₹{s.commissionCut} commission)
-                  </div>
-                </div>
-
-                {s.status === 'Pending' && (
-                  <Button variant="primary" size="sm" onClick={() => handlePaySettlement(s.id)}>
-                    Disburse Payout
-                  </Button>
-                )}
-              </div>
-            </div>
-          ))}
+    <div className="zadmin-wrap">
+      <div className="zadmin-page-head">
+        <div>
+          <h1>Platform Payments &amp; Commission Ledger</h1>
+          <p>Har order aur har vendor ke gross revenue, commission cut aur payout ka hisab.</p>
         </div>
+
+        <Button variant="outline" size="sm" icon={Download} onClick={handleExportLedger}>
+          Export Ledger CSV
+        </Button>
       </div>
 
-      {/* Customer Refund Queue */}
-      <div style={{ backgroundColor: '#1C1C1C', border: '1px solid #333333', borderRadius: '14px', padding: '24px' }}>
-        <h3 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 16px 0', color: '#FFFFFF' }}>
-          Customer Refund Review Queue
-        </h3>
-
-        {refundRequests.map((r) => (
-          <div
-            key={r.id}
-            style={{
-              backgroundColor: '#242424',
-              border: '1px solid #333333',
-              borderRadius: '10px',
-              padding: '14px 20px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '16px'
-            }}
-          >
-            <div>
-              <div style={{ fontSize: '14px', fontWeight: 700, color: '#FFFFFF' }}>
-                Refund #{r.id} for Order {r.orderNumber} ({r.customerName})
+      {loading ? (
+        <Skeleton height="280px" borderRadius="18px" />
+      ) : (
+        <>
+          <section className="zadmin-kpi-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+            <div className="zadmin-kpi-card">
+              <div className="zadmin-kpi-top">
+                <span className="zvendor-kpi-icon zvendor-kpi-icon--green">
+                  <IndianRupee size={18} />
+                </span>
+                <span>Total Delivered GMV</span>
               </div>
-              <div style={{ fontSize: '12px', color: '#EF4444' }}>
-                Reason: "{r.reason}" • Requested: ₹{r.amount}
-              </div>
+              <strong>{formatCur(metrics.grossMerchandiseValue)}</strong>
+              <small>{metrics.completedOrdersCount || 0} completed orders</small>
             </div>
 
-            {r.status === 'Pending' ? (
-              <Button variant="danger" size="sm" onClick={() => handleProcessRefund(r.id)}>
-                Approve Refund (Wallet Credit)
-              </Button>
-            ) : (
-              <Badge variant="success">Refunded</Badge>
-            )}
-          </div>
-        ))}
-      </div>
+            <div className="zadmin-kpi-card">
+              <div className="zadmin-kpi-top">
+                <span className="zvendor-kpi-icon zvendor-kpi-icon--orange">
+                  <IndianRupee size={18} />
+                </span>
+                <span>Platform Commission Earned</span>
+              </div>
+              <strong style={{ color: '#FF8A00' }}>
+                {formatCur(metrics.platformCommissionEarned)}
+              </strong>
+              <small>Admin platform share</small>
+            </div>
+
+            <div className="zadmin-kpi-card">
+              <div className="zadmin-kpi-top">
+                <span className="zvendor-kpi-icon zvendor-kpi-icon--green">
+                  <IndianRupee size={18} />
+                </span>
+                <span>Total Transactions</span>
+              </div>
+              <strong>{orders.length}</strong>
+              <small>Across all payment modes</small>
+            </div>
+          </section>
+
+          <section className="zadmin-panel">
+            <div className="zadmin-panel-head">
+              <div>
+                <h2>Vendor Settlement Breakdown</h2>
+                <p>Gross sales vs commission vs vendor net payable</p>
+              </div>
+            </div>
+            <div className="zadmin-table-wrap">
+              <table className="zadmin-table">
+                <thead>
+                  <tr>
+                    <th>Vendor Stall</th>
+                    <th>Delivered Orders</th>
+                    <th>Gross Revenue</th>
+                    <th>Commission %</th>
+                    <th>Admin Cut</th>
+                    <th>Vendor Net</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {breakdown.map((v) => (
+                    <tr key={v._id}>
+                      <td><strong>{v.name}</strong></td>
+                      <td>{v.deliveredCount}</td>
+                      <td><strong>{formatCur(v.grossRevenue)}</strong></td>
+                      <td>{v.commissionRate}%</td>
+                      <td style={{ color: '#FF8A00', fontWeight: 800 }}>
+                        {formatCur(v.commissionEarned)}
+                      </td>
+                      <td style={{ color: '#16A34A', fontWeight: 800 }}>
+                        {formatCur(v.netEarnings)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="zadmin-panel">
+            <div className="zadmin-panel-head">
+              <div>
+                <h2>Recent Transactions</h2>
+              </div>
+            </div>
+            <div className="zadmin-table-wrap">
+              <table className="zadmin-table">
+                <thead>
+                  <tr>
+                    <th>Order #</th>
+                    <th>Vendor</th>
+                    <th>Method</th>
+                    <th>Pay Status</th>
+                    <th>Order Status</th>
+                    <th>Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {orders.slice(0, 20).map((o) => (
+                    <tr key={o._id}>
+                      <td><strong>#{o.orderNumber}</strong></td>
+                      <td>{o.restaurantId?.name || 'Stall'}</td>
+                      <td>{o.paymentMethod}</td>
+                      <td>
+                        <Badge variant={o.paymentStatus === 'paid' ? 'success' : 'warning'}>
+                          {o.paymentStatus}
+                        </Badge>
+                      </td>
+                      <td>
+                        <Badge variant={o.orderStatus}>
+                          {o.orderStatus.replace(/_/g, ' ')}
+                        </Badge>
+                      </td>
+                      <td><strong>{formatCur(o.totalAmount)}</strong></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
     </div>
   );
 };

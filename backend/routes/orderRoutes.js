@@ -6,12 +6,14 @@ import {
   updateOrderStatus,
   getVendorOrders,
   getAllOrdersAdmin,
-  cancelOrder
+  cancelOrder,
+  streamOrderEvents
 } from '../controllers/orderController.js';
 import { protect, authorize } from '../middleware/auth.js';
 
 const router = express.Router();
 
+router.get('/stream', streamOrderEvents);
 router.post('/', protect, createOrder);
 router.get('/my-orders', protect, getCustomerOrders);
 router.get('/vendor/orders', protect, authorize('vendor'), getVendorOrders);

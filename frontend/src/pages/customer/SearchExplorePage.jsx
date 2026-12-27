@@ -1,71 +1,150 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { Search, Filter, X, ArrowUpDown, Clock, Star, Flame, Sparkles } from 'lucide-react';
-import { MOCK_CATEGORIES, MOCK_DISHES, MOCK_RESTAURANTS } from '../../data/mockData';
+import { ChevronLeft, Clock, X } from 'lucide-react';
+import api from '../../services/api';
 import FoodCard from '../../components/common/FoodCard';
 import RestaurantCard from '../../components/common/RestaurantCard';
 import FoodDetailModal from '../../components/common/FoodDetailModal';
+import BottomNav from '../../components/common/BottomNav';
+import Button from '../../components/common/Button';
+import { Skeleton } from '../../components/common/Skeleton';
+
+const normalizeDish = (item) => {
+  const restObj = item.restaurantId && typeof item.restaurantId === 'object' ? item.restaurantId : null;
+  return {
+    ...item,
+    restaurantId: restObj ? restObj._id : item.restaurantId,
+    restaurantName: restObj?.name || item.restaurantName || 'QuickBite Kitchen',
+    restaurantObj: restObj
+  };
+};
 
 const SearchExplorePage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
   const queryParam = searchParams.get('q') || '';
-  const [searchTerm, setSearchTerm] = useState(queryParam);
-  const [selectedCategory, setSelectedCategory] = useState('All');
-  const [priceFilter, setPriceFilter] = useState('all'); // all, under200, 200to400, above400
-  const [ratingFilter, setRatingFilter] = useState('all'); // all, 4.5, 4.0
-  const [sortBy, setSortBy] = useState('popularity'); // popularity, priceAsc, priceDesc, rating
-  const [isVegOnly, setIsVegOnly] = useState(false);
+  const catParam = searchParams.get('category') || 'All';
 
-  // Modal for Food details
+  const [categories, setCategories] = useState([]);
+  const [dishes, setDishes] = useState([]);
+  const [restaurants, setRestaurants] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const [searchTerm, setSearchTerm] = useState(queryParam);
+  const [selectedCategory, setSelectedCategory] = useState(catParam);
+  const [priceFilter, setPriceFilter] = useState('all');
+  const [sortBy, setSortBy] = useState('popularity');
+  const [isVegOnly, setIsVegOnly] = useState(false);
   const [selectedDish, setSelectedDish] = useState(null);
 
-  // Recent searches stored in localStorage
   const [recentSearches, setRecentSearches] = useState(() => {
     try {
       const saved = localStorage.getItem('quickbite_recent_searches');
-      return saved ? JSON.parse(saved) : ['Biryani', 'Pizza', 'Momos', 'Pav Bhaji', 'Thali'];
-    } catch (e) {
-      return ['Biryani', 'Pizza', 'Momos'];
+      return saved ? JSON.parse(saved) : ['Maggi', 'Momos', 'Fulki'];
+    } catch {
+      return ['Maggi', 'Momos', 'Fulki'];
     }
   });
 
-  const suggestions = ['Hyderabadi Dum Biryani', 'Truffle Woodfired Pizza', 'Butter Pav Bhaji', 'Steamed Momos', 'Mango Lassi', 'Double Smash Burger'];
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    Promise.all([
+      api.get('/categories'),
+      api.get('/menu'),
+      api.get('/restaurants')
+    ])
+      .then(([resCat, resMenu, resRest]) => {
+        if (cancelled) return;
+        if (resCat.data?.success) setCategories(resCat.data.categories || []);
+        if (resMenu.data?.success) setDishes((resMenu.data.items || []).map(normalizeDish));
+        if (resRest.data?.success) setRestaurants(resRest.data.data || []);
+      })
+      .catch((err) => {
+        console.error('Search data load failed:', err);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     setSearchTerm(queryParam);
   }, [queryParam]);
 
+  useEffect(() => {
+    setSelectedCategory(catParam);
+  }, [catParam]);
+
+  const saveRecentSearch = (term) => {
+    const clean = term.trim();
+    if (!clean) return;
+    setRecentSearches((prev) => {
+      const updated = [clean, ...prev.filter((item) => item.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
+      localStorage.setItem('quickbite_recent_searches', JSON.stringify(updated));
+      return updated;
+    });
+  };
+
   const handleSearchSubmit = (e) => {
     e?.preventDefault();
     if (searchTerm.trim()) {
+      saveRecentSearch(searchTerm);
       setSearchParams({ q: searchTerm.trim() });
-      if (!recentSearches.includes(searchTerm.trim())) {
-        const updated = [searchTerm.trim(), ...recentSearches.slice(0, 4)];
-        setRecentSearches(updated);
-        localStorage.setItem('quickbite_recent_searches', JSON.stringify(updated));
-      }
     } else {
       setSearchParams({});
     }
   };
 
-  const handleChipClick = (term) => {
+  const handleSelectCategory = (catName) => {
+    saveRecentSearch(catName);
+    setSelectedCategory(catName);
+    setSearchTerm('');
+    setSearchParams({ category: catName });
+  };
+
+  const handleSelectRecent = (term) => {
     setSearchTerm(term);
+    setSelectedCategory('All');
     setSearchParams({ q: term });
   };
 
-  // Filter Dishes
-  const filteredDishes = MOCK_DISHES.filter((dish) => {
-    const term = searchTerm.toLowerCase();
-    const matchesSearch = !term ||
+  const handleClearRecent = () => {
+    setRecentSearches([]);
+    localStorage.setItem('quickbite_recent_searches', JSON.stringify([]));
+  };
+
+  const handleReset = () => {
+    setSearchTerm('');
+    setSelectedCategory('All');
+    setIsVegOnly(false);
+    setPriceFilter('all');
+    setSortBy('popularity');
+    setSearchParams({});
+  };
+
+  const isBrowseMode = !searchTerm.trim() && selectedCategory === 'All';
+  const term = searchTerm.trim().toLowerCase();
+
+  const filteredDishes = dishes.filter((dish) => {
+    const matchesSearch =
+      !term ||
       dish.name.toLowerCase().includes(term) ||
       dish.description.toLowerCase().includes(term) ||
       dish.categoryName?.toLowerCase().includes(term) ||
       dish.restaurantName?.toLowerCase().includes(term);
 
-    const matchesCat = selectedCategory === 'All' || dish.categoryName === selectedCategory;
+    const catLower = selectedCategory.toLowerCase();
+    const dCatName = (dish.categoryName || '').toLowerCase();
+    const matchesCat =
+      selectedCategory === 'All' ||
+      dCatName.includes(catLower) ||
+      catLower.includes(dCatName);
+
     const matchesVeg = !isVegOnly || dish.isVeg;
 
     let matchesPrice = true;
@@ -74,259 +153,225 @@ const SearchExplorePage = () => {
     if (priceFilter === '200to400') matchesPrice = effPrice >= 200 && effPrice <= 400;
     if (priceFilter === 'above400') matchesPrice = effPrice > 400;
 
-    let matchesRating = true;
-    if (ratingFilter === '4.5') matchesRating = dish.rating >= 4.5;
-    if (ratingFilter === '4.0') matchesRating = dish.rating >= 4.0;
-
-    return matchesSearch && matchesCat && matchesVeg && matchesPrice && matchesRating;
+    return matchesSearch && matchesCat && matchesVeg && matchesPrice;
   }).sort((a, b) => {
     const pA = a.discountPrice || a.price;
     const pB = b.discountPrice || b.price;
     if (sortBy === 'priceAsc') return pA - pB;
     if (sortBy === 'priceDesc') return pB - pA;
     if (sortBy === 'rating') return (b.rating || 0) - (a.rating || 0);
-    return (b.isPopular ? 1 : 0) - (a.isPopular ? 1 : 0);
+    return (b.isBestseller ? 1 : 0) - (a.isBestseller ? 1 : 0);
+  });
+
+  const filteredRestaurants = restaurants.filter((rest) => {
+    if (isVegOnly && !rest.isPureVeg) return false;
+    const needle = term || (selectedCategory !== 'All' ? selectedCategory.toLowerCase() : '');
+    if (!needle) return false;
+    return `${rest.name} ${rest.tagline} ${(rest.cuisineType || []).join(' ')}`
+      .toLowerCase()
+      .includes(needle);
   });
 
   return (
-    <div style={{ minHeight: '85vh', padding: '40px 0 80px 0' }}>
-      <div className="container">
-        {/* Header Search Box */}
-        <div style={{ maxWidth: '700px', margin: '0 auto 24px auto', textAlign: 'center' }}>
-          <h1 style={{ fontSize: '30px', fontWeight: 900, marginBottom: '8px' }}>
-            Explore Delicious Food & Kitchens
-          </h1>
-          <p style={{ color: '#A3A3A3', fontSize: '14px', marginBottom: '20px' }}>
-            Search across local kitchens, artisan bakeshops, and street favorites.
-          </p>
+    <div className="zsearch-page">
+      <div className="zsearch-topbar">
+        <div className="container">
+          <form onSubmit={handleSearchSubmit} className="zsearch-bar">
+            <button
+              type="button"
+              className="zsearch-back-btn"
+              onClick={() => navigate(-1)}
+              aria-label="Back"
+            >
+              <ChevronLeft size={22} />
+            </button>
 
-          <form onSubmit={handleSearchSubmit} style={{ display: 'flex', gap: '8px', position: 'relative' }}>
-            <Search size={18} color="#A3A3A3" style={{ position: 'absolute', left: '16px', top: '15px' }} />
             <input
               type="text"
-              placeholder="Search dishes, restaurants, or cuisines..."
+              className="zsearch-input"
+              placeholder="Vendor name or a dish..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              style={{
-                flex: 1,
-                backgroundColor: '#1C1C1C',
-                border: '1px solid #333333',
-                borderRadius: '12px',
-                padding: '14px 16px 14px 44px',
-                color: '#FFFFFF',
-                fontSize: '15px',
-                outline: 'none'
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                if (selectedCategory !== 'All') setSelectedCategory('All');
               }}
             />
-            {searchTerm && (
+
+            {(searchTerm || selectedCategory !== 'All') && (
               <button
                 type="button"
-                onClick={() => { setSearchTerm(''); setSearchParams({}); }}
-                style={{ position: 'absolute', right: '110px', top: '14px', background: 'none', border: 'none', color: '#A3A3A3', cursor: 'pointer' }}
+                className="zsearch-clear-btn"
+                onClick={handleReset}
+                aria-label="Clear search"
               >
                 <X size={18} />
               </button>
             )}
-            <button
-              type="submit"
-              style={{
-                backgroundColor: '#FF7900',
-                color: '#FFFFFF',
-                border: 'none',
-                borderRadius: '12px',
-                padding: '0 24px',
-                fontWeight: 700,
-                cursor: 'pointer'
-              }}
-            >
-              Search
-            </button>
           </form>
-
-          {/* Recent & Suggested Chips */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: '6px', marginTop: '14px' }}>
-            <span style={{ fontSize: '11px', color: '#737373', fontWeight: 700 }}>POPULAR:</span>
-            {suggestions.map((s, i) => (
-              <button
-                key={i}
-                onClick={() => handleChipClick(s)}
-                style={{
-                  backgroundColor: '#242424',
-                  border: '1px solid #333333',
-                  borderRadius: '9999px',
-                  padding: '4px 10px',
-                  fontSize: '11px',
-                  color: '#A3A3A3',
-                  cursor: 'pointer'
-                }}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
         </div>
-
-        {/* Multi-Facet Filter Bar */}
-        <div
-          style={{
-            backgroundColor: '#1C1C1C',
-            border: '1px solid #333333',
-            borderRadius: '14px',
-            padding: '16px 20px',
-            marginBottom: '30px',
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '16px'
-          }}
-        >
-          {/* Cuisines categories */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-            <button
-              onClick={() => setSelectedCategory('All')}
-              style={{
-                backgroundColor: selectedCategory === 'All' ? '#FF7900' : '#242424',
-                color: selectedCategory === 'All' ? '#FFFFFF' : '#A3A3A3',
-                border: '1px solid #333333',
-                borderRadius: '8px',
-                padding: '6px 12px',
-                fontSize: '12px',
-                fontWeight: 700,
-                cursor: 'pointer'
-              }}
-            >
-              All Items
-            </button>
-            {MOCK_CATEGORIES.map((c) => (
-              <button
-                key={c.id}
-                onClick={() => setSelectedCategory(c.name)}
-                style={{
-                  backgroundColor: selectedCategory === c.name ? '#FF7900' : '#242424',
-                  color: selectedCategory === c.name ? '#FFFFFF' : '#A3A3A3',
-                  border: '1px solid #333333',
-                  borderRadius: '8px',
-                  padding: '6px 12px',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  cursor: 'pointer'
-                }}
-              >
-                {c.icon} {c.name}
-              </button>
-            ))}
-          </div>
-
-          {/* Quick Filters: Price, Veg, Sort */}
-          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-            {/* Pure veg toggle */}
-            <button
-              onClick={() => setIsVegOnly(!isVegOnly)}
-              style={{
-                backgroundColor: isVegOnly ? 'rgba(34, 197, 94, 0.2)' : '#242424',
-                color: isVegOnly ? '#4ADE80' : '#A3A3A3',
-                border: isVegOnly ? '1px solid #22C55E' : '1px solid #333333',
-                borderRadius: '8px',
-                padding: '6px 12px',
-                fontSize: '12px',
-                fontWeight: 700,
-                cursor: 'pointer'
-              }}
-            >
-              🟢 Pure Veg
-            </button>
-
-            {/* Price filter */}
-            <select
-              value={priceFilter}
-              onChange={(e) => setPriceFilter(e.target.value)}
-              style={{
-                backgroundColor: '#242424',
-                color: '#FFFFFF',
-                border: '1px solid #333333',
-                borderRadius: '8px',
-                padding: '6px 10px',
-                fontSize: '12px',
-                outline: 'none',
-                cursor: 'pointer'
-              }}
-            >
-              <option value="all">Any Price</option>
-              <option value="under200">Under ₹200</option>
-              <option value="200to400">₹200 - ₹400</option>
-              <option value="above400">Above ₹400</option>
-            </select>
-
-            {/* Rating Filter */}
-            <select
-              value={ratingFilter}
-              onChange={(e) => setRatingFilter(e.target.value)}
-              style={{
-                backgroundColor: '#242424',
-                color: '#FFFFFF',
-                border: '1px solid #333333',
-                borderRadius: '8px',
-                padding: '6px 10px',
-                fontSize: '12px',
-                outline: 'none',
-                cursor: 'pointer'
-              }}
-            >
-              <option value="all">Any Rating</option>
-              <option value="4.5">⭐ 4.5+ Rating</option>
-              <option value="4.0">⭐ 4.0+ Rating</option>
-            </select>
-
-            {/* Sort */}
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              style={{
-                backgroundColor: '#242424',
-                color: '#FF7900',
-                border: '1px solid #333333',
-                borderRadius: '8px',
-                padding: '6px 10px',
-                fontSize: '12px',
-                fontWeight: 700,
-                outline: 'none',
-                cursor: 'pointer'
-              }}
-            >
-              <option value="popularity">Popularity</option>
-              <option value="priceAsc">Price: Low to High</option>
-              <option value="priceDesc">Price: High to Low</option>
-              <option value="rating">Highest Rated</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Results Count */}
-        <div style={{ marginBottom: '18px', color: '#A3A3A3', fontSize: '13px' }}>
-          Found <strong style={{ color: '#FFFFFF' }}>{filteredDishes.length}</strong> delicious dishes
-        </div>
-
-        {/* Dishes Grid */}
-        <div className="grid-responsive-cards">
-          {filteredDishes.map((dish) => (
-            <div key={dish._id} onClick={() => setSelectedDish(dish)} style={{ cursor: 'pointer' }}>
-              <FoodCard
-                item={dish}
-                restaurant={{ _id: dish.restaurantId, name: dish.restaurantName }}
-              />
-            </div>
-          ))}
-        </div>
-
-        {/* Food Detail Modal */}
-        <FoodDetailModal
-          isOpen={!!selectedDish}
-          onClose={() => setSelectedDish(null)}
-          dish={selectedDish}
-          restaurant={{ _id: selectedDish?.restaurantId, name: selectedDish?.restaurantName }}
-        />
       </div>
+
+      <div className="container">
+        {isBrowseMode ? (
+          <>
+            {recentSearches.length > 0 && (
+              <section className="zsearch-section">
+                <div className="zsearch-section__head">
+                  <span className="zsearch-section__label">Your recent searches</span>
+                  <button type="button" className="home-clear-btn" onClick={handleClearRecent}>
+                    Clear
+                  </button>
+                </div>
+
+                <div className="zsearch-recent-row">
+                  {recentSearches.map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      className="zsearch-recent-chip"
+                      onClick={() => handleSelectRecent(item)}
+                    >
+                      <Clock size={14} color="#666666" />
+                      <span>{item}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            <section className="zsearch-section">
+              <div className="zsearch-section__head">
+                <span className="zsearch-section__label">What&apos;s on your mind?</span>
+              </div>
+
+              {loading && categories.length === 0 ? (
+                <div className="zsearch-mind-grid">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <Skeleton key={i} width="88px" height="88px" borderRadius="50%" />
+                  ))}
+                </div>
+              ) : (
+                <div className="zsearch-mind-grid">
+                  {categories.map((cat) => (
+                    <button
+                      key={cat._id || cat.name}
+                      type="button"
+                      className="zsearch-mind-item"
+                      onClick={() => handleSelectCategory(cat.name)}
+                    >
+                      <div className="zsearch-mind-thumb">
+                        <img
+                          className="zsearch-mind-img"
+                          src={cat.image}
+                          alt={cat.name}
+                          onError={(e) => {
+                            e.currentTarget.src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80';
+                          }}
+                        />
+                      </div>
+                      <span className="zsearch-mind-label">{cat.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+          </>
+        ) : (
+          <div style={{ paddingTop: '14px' }}>
+            <div className="home-filter-bar">
+              <button
+                type="button"
+                className={`home-filter-chip ${isVegOnly ? 'home-filter-chip--veg-active' : ''}`}
+                onClick={() => setIsVegOnly(!isVegOnly)}
+              >
+                <span className="home-veg-dot" />
+                <span>Pure Veg</span>
+              </button>
+
+              <select
+                className="home-sort-select"
+                value={priceFilter}
+                onChange={(e) => setPriceFilter(e.target.value)}
+              >
+                <option value="all">Any price</option>
+                <option value="under200">Under ₹200</option>
+                <option value="200to400">₹200 - ₹400</option>
+                <option value="above400">Above ₹400</option>
+              </select>
+
+              <select
+                className="home-sort-select"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+              >
+                <option value="popularity">Popular</option>
+                <option value="priceAsc">Price: Low to High</option>
+                <option value="priceDesc">Price: High to Low</option>
+                <option value="rating">Highest rated</option>
+              </select>
+
+              <button type="button" className="home-clear-btn" onClick={handleReset}>
+                All foods
+              </button>
+            </div>
+
+            <section className="home-section" style={{ paddingTop: '4px' }}>
+              <div className="home-section__header">
+                <h2 className="home-section__title">
+                  {selectedCategory !== 'All' ? `${selectedCategory} Dishes` : `Dishes for "${searchTerm}"`}
+                </h2>
+                <span className="home-section__count">{filteredDishes.length} found</span>
+              </div>
+
+              {filteredDishes.length > 0 ? (
+                <div className="featured-food-grid">
+                  {filteredDishes.map((dish) => (
+                    <FoodCard
+                      key={dish._id}
+                      item={dish}
+                      restaurant={dish.restaurantObj || { _id: dish.restaurantId, name: dish.restaurantName }}
+                      onSelectDish={(item) => setSelectedDish(item)}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="home-empty">
+                  <p className="home-empty__title">No dishes matched</p>
+                  <p className="home-empty__text">
+                    Try another food name or tap All foods to browse categories.
+                  </p>
+                  <Button variant="outline" size="sm" onClick={handleReset}>
+                    Browse all foods
+                  </Button>
+                </div>
+              )}
+            </section>
+
+            {filteredRestaurants.length > 0 && (
+              <section className="home-section">
+                <div className="home-section__header">
+                  <h2 className="home-section__title">Matching Vendors</h2>
+                  <span className="home-section__count">{filteredRestaurants.length} vendors</span>
+                </div>
+
+                <div className="restaurant-grid">
+                  {filteredRestaurants.map((rest) => (
+                    <RestaurantCard key={rest._id} restaurant={rest} />
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+      </div>
+
+      <FoodDetailModal
+        isOpen={!!selectedDish}
+        onClose={() => setSelectedDish(null)}
+        dish={selectedDish}
+        restaurant={selectedDish?.restaurantObj || { _id: selectedDish?.restaurantId, name: selectedDish?.restaurantName }}
+      />
+      <BottomNav />
     </div>
   );
 };

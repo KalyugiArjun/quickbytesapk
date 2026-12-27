@@ -1,13 +1,33 @@
 import Restaurant from '../models/Restaurant.js';
 import MenuItem from '../models/MenuItem.js';
+import Order from '../models/Order.js';
+import {
+  isValidCoordinates,
+  calculateHaversineKm,
+  getBoundingBox,
+  formatDistance
+} from '../utils/geo.js';
 
-// @desc    Get all restaurants with filters, search and sorting
+// @desc    Get all restaurants with filters, search, GPS bounding-box + Haversine sorting
 // @route   GET /api/restaurants
 // @access  Public
 export const getAllRestaurants = async (req, res, next) => {
   try {
-    const { search, cuisine, isPureVeg, sort, rating } = req.query;
+    const { search, cuisine, isPureVeg, sort, rating, lat, lng, radiusKm, openOnly, includeClosed } = req.query;
     const query = { isApproved: true };
+
+    const hasValidUserGeo = isValidCoordinates(lat, lng);
+    const parsedRadius = Math.min(100, Math.max(0.5, Number(radiusKm) || 15));
+
+    if (openOnly === 'true' || (hasValidUserGeo && includeClosed !== 'true')) {
+      query.isOpen = true;
+    }
+
+    if (hasValidUserGeo) {
+      const box = getBoundingBox(Number(lat), Number(lng), parsedRadius);
+      query.latitude = { $gte: box.minLat, $lte: box.maxLat };
+      query.longitude = { $gte: box.minLng, $lte: box.maxLng };
+    }
 
     if (search) {
       query.$or = [
@@ -29,7 +49,7 @@ export const getAllRestaurants = async (req, res, next) => {
       query.rating = { $gte: Number(rating) };
     }
 
-    let sortOption = { rating: -1 }; // default: highest rated
+    let sortOption = { priorityOrder: -1, isFeatured: -1, rating: -1 }; // default: admin priority first
     if (sort === 'deliveryTime') {
       sortOption = { deliveryTimeMinutes: 1 };
     } else if (sort === 'deliveryFee') {
@@ -38,11 +58,35 @@ export const getAllRestaurants = async (req, res, next) => {
       sortOption = { rating: -1 };
     }
 
-    const restaurants = await Restaurant.find(query).sort(sortOption);
+    const rawRestaurants = await Restaurant.find(query).sort(sortOption);
+
+    let restaurants = rawRestaurants;
+    if (hasValidUserGeo) {
+      const userLat = Number(lat);
+      const userLng = Number(lng);
+      restaurants = rawRestaurants
+        .filter((rest) => isValidCoordinates(rest.latitude, rest.longitude))
+        .map((rest) => {
+          const obj = rest.toObject();
+          const dist = Number(calculateHaversineKm(userLat, userLng, rest.latitude, rest.longitude).toFixed(3));
+          obj.distanceKm = dist;
+          obj.distanceLabel = formatDistance(dist);
+          obj.distanceType = 'geographical';
+          return obj;
+        })
+        .filter((rest) => rest.distanceKm <= parsedRadius)
+        .sort((a, b) => {
+          if (a.distanceKm !== b.distanceKm) return a.distanceKm - b.distanceKm;
+          return (b.priorityOrder || 0) - (a.priorityOrder || 0);
+        });
+    }
 
     res.status(200).json({
       success: true,
       count: restaurants.length,
+      geoFiltered: hasValidUserGeo,
+      radiusKm: hasValidUserGeo ? parsedRadius : null,
+      distanceType: hasValidUserGeo ? 'geographical' : null,
       data: restaurants
     });
   } catch (err) {
@@ -60,11 +104,25 @@ export const getRestaurantById = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Restaurant not found' });
     }
 
-    const menuItems = await MenuItem.find({ restaurantId: restaurant._id, isAvailable: true });
+    const menuItems =
+      restaurant.isApproved && restaurant.isOpen
+        ? await MenuItem.find({ restaurantId: restaurant._id, isAvailable: true })
+        : [];
+    const restObj = restaurant.toObject();
+
+    const { lat, lng } = req.query || {};
+    if (isValidCoordinates(lat, lng) && isValidCoordinates(restaurant.latitude, restaurant.longitude)) {
+      const dist = Number(
+        calculateHaversineKm(Number(lat), Number(lng), restaurant.latitude, restaurant.longitude).toFixed(3)
+      );
+      restObj.distanceKm = dist;
+      restObj.distanceLabel = formatDistance(dist);
+      restObj.distanceType = 'geographical';
+    }
 
     res.status(200).json({
       success: true,
-      restaurant,
+      restaurant: restObj,
       menuItems
     });
   } catch (err) {
@@ -110,12 +168,33 @@ export const updateRestaurant = async (req, res, next) => {
     const allowedUpdates = [
       'name', 'tagline', 'description', 'cuisineType', 'address', 'phone',
       'email', 'bannerImage', 'logo', 'isOpen', 'deliveryFee', 'minOrderValue',
-      'deliveryTimeMinutes', 'isPureVeg'
+      'deliveryTimeMinutes', 'distanceKm', 'latitude', 'longitude', 'offerText',
+      'isPureVeg', 'isFeatured', 'openingHours', 'announcement',
+      'supportsSelfPickup', 'hygieneVerified', 'upiId'
     ];
+
+    if (req.body.latitude !== undefined || req.body.longitude !== undefined) {
+      const nextLat = req.body.latitude !== undefined ? req.body.latitude : restaurant.latitude;
+      const nextLng = req.body.longitude !== undefined ? req.body.longitude : restaurant.longitude;
+      if (!isValidCoordinates(nextLat, nextLng)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please provide valid stall latitude (-90 to 90) and longitude (-180 to 180).'
+        });
+      }
+    }
 
     allowedUpdates.forEach(key => {
       if (req.body[key] !== undefined) {
-        restaurant[key] = req.body[key];
+        if (key === 'deliveryFee' || key === 'minOrderValue') {
+          restaurant[key] = Math.max(0, Number(req.body[key]) || 0);
+        } else if (key === 'deliveryTimeMinutes') {
+          restaurant[key] = Math.max(1, Number(req.body[key]) || 10);
+        } else if (key === 'distanceKm') {
+          restaurant[key] = Math.max(0.05, Number(req.body[key]) || 0.5);
+        } else {
+          restaurant[key] = req.body[key];
+        }
       }
     });
 
@@ -123,7 +202,7 @@ export const updateRestaurant = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
-      message: 'Restaurant profile updated successfully',
+      message: 'Stall profile & HomePage display updated!',
       restaurant
     });
   } catch (err) {
@@ -131,44 +210,193 @@ export const updateRestaurant = async (req, res, next) => {
   }
 };
 
-// @desc    Admin: Get all restaurants (including unapproved)
-// @route   GET /api/restaurants/admin/all
-// @access  Private (Admin only)
-export const getAllRestaurantsAdmin = async (req, res, next) => {
+// @desc    Vendor: Request payout of earned balance
+// @route   POST /api/restaurants/vendor/payout
+// @access  Private (Vendor only)
+export const requestVendorPayout = async (req, res, next) => {
   try {
-    const restaurants = await Restaurant.find().populate('ownerId', 'name email phone status');
+    const restaurant = await Restaurant.findOne({ ownerId: req.user._id });
+    if (!restaurant) {
+      return res.status(404).json({ success: false, message: 'Stall profile not found' });
+    }
+
+    const completedOrders = await Order.find({
+      restaurantId: restaurant._id,
+      orderStatus: 'delivered'
+    });
+    const grossRevenue = completedOrders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+    const commissionRate = Number(restaurant.commissionRate ?? 10);
+    const netEarnings = Number((grossRevenue * (1 - commissionRate / 100)).toFixed(2));
+    const withdrawnAmount = Number(restaurant.withdrawnAmount || 0);
+    const availableBalance = Math.max(0, Number((netEarnings - withdrawnAmount).toFixed(2)));
+
+    const requestedAmount = Number(req.body?.amount);
+    if (!Number.isFinite(requestedAmount) || requestedAmount <= 0) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid payout amount' });
+    }
+    if (requestedAmount > availableBalance) {
+      return res.status(400).json({
+        success: false,
+        message: `Requested amount exceeds available balance (₹${availableBalance.toFixed(2)})`
+      });
+    }
+
+    const accountLabel =
+      typeof req.body?.accountLabel === 'string' && req.body.accountLabel.trim()
+        ? req.body.accountLabel.trim()
+        : 'Linked UPI / Bank Account';
+
+    const payoutEntry = {
+      payoutId: `PAY-${Math.floor(1000 + Math.random() * 9000)}`,
+      amount: Number(requestedAmount.toFixed(2)),
+      accountLabel,
+      status: 'Settled',
+      createdAt: new Date()
+    };
+
+    restaurant.withdrawnAmount = Number((withdrawnAmount + payoutEntry.amount).toFixed(2));
+    restaurant.payouts.unshift(payoutEntry);
+    await restaurant.save();
+
     res.status(200).json({
       success: true,
-      count: restaurants.length,
-      restaurants
+      message: `₹${payoutEntry.amount.toFixed(0)} payout processed!`,
+      payout: payoutEntry,
+      withdrawnAmount: restaurant.withdrawnAmount,
+      availableBalance: Math.max(0, Number((netEarnings - restaurant.withdrawnAmount).toFixed(2))),
+      payouts: restaurant.payouts
     });
   } catch (err) {
     next(err);
   }
 };
 
-// @desc    Admin: Update restaurant approval & commission
+// @desc    Admin: Get all restaurants (including unapproved) with live earnings stats
+// @route   GET /api/restaurants/admin/all
+// @access  Private (Admin only)
+export const getAllRestaurantsAdmin = async (req, res, next) => {
+  try {
+    const restaurants = await Restaurant.find()
+      .populate('ownerId', 'name email phone status')
+      .sort({ priorityOrder: -1, createdAt: -1 })
+      .lean();
+
+    const orderAgg = await Order.aggregate([
+      {
+        $group: {
+          _id: '$restaurantId',
+          totalOrders: { $sum: 1 },
+          completedOrders: {
+            $sum: { $cond: [{ $eq: ['$orderStatus', 'delivered'] }, 1, 0] }
+          },
+          grossRevenue: {
+            $sum: { $cond: [{ $eq: ['$orderStatus', 'delivered'] }, '$totalAmount', 0] }
+          }
+        }
+      }
+    ]);
+    const statsMap = new Map(orderAgg.map((o) => [String(o._id), o]));
+
+    const enriched = restaurants.map((r) => {
+      const s = statsMap.get(String(r._id)) || { totalOrders: 0, completedOrders: 0, grossRevenue: 0 };
+      const rate = Number(r.commissionRate ?? 10);
+      const commissionEarned = Number(((s.grossRevenue * rate) / 100).toFixed(2));
+      const netEarnings = Number((s.grossRevenue - commissionEarned).toFixed(2));
+      return {
+        ...r,
+        totalOrders: s.totalOrders,
+        completedOrders: s.completedOrders,
+        grossRevenue: Number(s.grossRevenue.toFixed(2)),
+        commissionEarned,
+        netEarnings
+      };
+    });
+
+    res.status(200).json({
+      success: true,
+      count: enriched.length,
+      restaurants: enriched
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Admin: Update restaurant approval, priority, featured, and commission
 // @route   PUT /api/restaurants/admin/:id/status
 // @access  Private (Admin only)
 export const updateRestaurantStatusAdmin = async (req, res, next) => {
   try {
-    const { isApproved, commissionRate, isOpen } = req.body;
+    const { isApproved, commissionRate, isOpen, isFeatured, priorityOrder, isPureVeg } = req.body;
     const restaurant = await Restaurant.findById(req.params.id);
 
     if (!restaurant) {
       return res.status(404).json({ success: false, message: 'Restaurant not found' });
     }
 
-    if (isApproved !== undefined) restaurant.isApproved = isApproved;
-    if (commissionRate !== undefined) restaurant.commissionRate = commissionRate;
-    if (isOpen !== undefined) restaurant.isOpen = isOpen;
+    if (isApproved !== undefined) restaurant.isApproved = Boolean(isApproved);
+    if (commissionRate !== undefined) restaurant.commissionRate = Math.max(0, Number(commissionRate) || 0);
+    if (isOpen !== undefined) restaurant.isOpen = Boolean(isOpen);
+    if (isFeatured !== undefined) restaurant.isFeatured = Boolean(isFeatured);
+    if (priorityOrder !== undefined) restaurant.priorityOrder = Number(priorityOrder) || 0;
+    if (isPureVeg !== undefined) restaurant.isPureVeg = Boolean(isPureVeg);
 
     await restaurant.save();
 
     res.status(200).json({
       success: true,
-      message: 'Restaurant status updated by admin',
+      message: 'Vendor updated by admin',
       restaurant
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Admin: Bulk reorder vendor priority (Drag & Drop)
+// @route   PUT /api/restaurants/admin/reorder
+// @access  Private (Admin only)
+export const reorderRestaurantsAdmin = async (req, res, next) => {
+  try {
+    const { orderedIds } = req.body;
+    if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'orderedIds array is required' });
+    }
+
+    const total = orderedIds.length;
+    const ops = orderedIds.map((id, idx) => ({
+      updateOne: {
+        filter: { _id: id },
+        update: { $set: { priorityOrder: (total - idx) * 10 } }
+      }
+    }));
+
+    await Restaurant.bulkWrite(ops);
+    res.status(200).json({
+      success: true,
+      message: 'Vendor priority order saved!'
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Admin: Permanently remove vendor & its menu items
+// @route   DELETE /api/restaurants/admin/:id
+// @access  Private (Admin only)
+export const deleteRestaurantAdmin = async (req, res, next) => {
+  try {
+    const restaurant = await Restaurant.findById(req.params.id);
+    if (!restaurant) {
+      return res.status(404).json({ success: false, message: 'Vendor not found' });
+    }
+
+    await MenuItem.deleteMany({ restaurantId: restaurant._id });
+    await Restaurant.findByIdAndDelete(restaurant._id);
+
+    res.status(200).json({
+      success: true,
+      message: `Vendor "${restaurant.name}" and its dishes removed.`
     });
   } catch (err) {
     next(err);

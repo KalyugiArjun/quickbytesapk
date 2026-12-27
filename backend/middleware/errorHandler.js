@@ -33,9 +33,28 @@ const errorHandler = (err, req, res, next) => {
     return res.status(401).json({ success: false, message: 'Authentication token expired' });
   }
 
-  res.status(error.statusCode || 500).json({
+  // Multer file upload errors
+  if (err.name === 'MulterError') {
+    const message = err.code === 'LIMIT_FILE_SIZE'
+      ? 'File too large. Maximum allowed image size is 5MB.'
+      : err.message;
+    return res.status(400).json({ success: false, message });
+  }
+
+  // CORS origin rejection
+  if (err.statusCode === 403) {
+    return res.status(403).json({ success: false, message: err.message || 'Forbidden' });
+  }
+
+  const statusCode = error.statusCode || 500;
+  const isProd = process.env.NODE_ENV === 'production';
+  const safeMessage = statusCode >= 500 && isProd
+    ? 'Internal server error. Please try again later.'
+    : (error.message || 'Server Error. Please try again later.');
+
+  res.status(statusCode).json({
     success: false,
-    message: error.message || 'Server Error. Please try again later.'
+    message: safeMessage
   });
 };
 

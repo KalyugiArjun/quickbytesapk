@@ -1,49 +1,54 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { ShoppingBag, X } from 'lucide-react';
 import { useToast } from './ToastContext';
+import { useAuth } from './AuthContext';
+import Button from '../components/common/Button';
 import api from '../services/api';
 
 const CartContext = createContext(null);
 
+const readScopedJson = (key, fallback) => {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved ? JSON.parse(saved) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
 export const CartProvider = ({ children }) => {
-  const [items, setItems] = useState(() => {
-    try {
-      const saved = localStorage.getItem('quickbite_cart');
-      return saved ? JSON.parse(saved) : [];
-    } catch (e) {
-      return [];
-    }
-  });
+  const { user } = useAuth();
+  const userScope = user?._id || 'guest';
+  const cartKey = `quickbite_cart_${userScope}`;
+  const restKey = `quickbite_cart_restaurant_${userScope}`;
 
-  const [restaurant, setRestaurant] = useState(() => {
-    try {
-      const saved = localStorage.getItem('quickbite_cart_restaurant');
-      return saved ? JSON.parse(saved) : null;
-    } catch (e) {
-      return null;
-    }
-  });
-
+  const [items, setItems] = useState(() => readScopedJson(cartKey, []));
+  const [restaurant, setRestaurant] = useState(() => readScopedJson(restKey, null));
   const [coupon, setCoupon] = useState(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const [pendingReplace, setPendingReplace] = useState(null);
   const { showToast } = useToast();
 
+  // Reload cart whenever the logged-in user changes so users never see another user's cart
   useEffect(() => {
-    localStorage.setItem('quickbite_cart', JSON.stringify(items));
-    localStorage.setItem('quickbite_cart_restaurant', JSON.stringify(restaurant));
-  }, [items, restaurant]);
+    setItems(readScopedJson(cartKey, []));
+    setRestaurant(readScopedJson(restKey, null));
+    setCoupon(null);
+    setIsCartOpen(false);
+  }, [cartKey, restKey]);
 
-  // Add Item to cart
+  useEffect(() => {
+    localStorage.setItem(cartKey, JSON.stringify(items));
+    localStorage.setItem(restKey, JSON.stringify(restaurant));
+  }, [items, restaurant, cartKey, restKey]);
+
   const addToCart = (dish, currentRestaurant) => {
-    // If cart has items from another restaurant, confirm reset
+    if (currentRestaurant?.isOpen === false) {
+      showToast('This stall is currently closed.', 'warning');
+      return;
+    }
     if (items.length > 0 && restaurant && restaurant._id !== currentRestaurant._id) {
-      const confirmReplace = window.confirm(
-        `Your cart contains items from "${restaurant.name}". Do you want to discard your previous cart and start a fresh order from "${currentRestaurant.name}"?`
-      );
-      if (!confirmReplace) return;
-      setItems([{ ...dish, quantity: 1 }]);
-      setRestaurant(currentRestaurant);
-      setCoupon(null);
-      showToast(`Added ${dish.name} from ${currentRestaurant.name}`, 'success');
+      setPendingReplace({ dish, currentRestaurant });
       return;
     }
 
@@ -64,7 +69,6 @@ export const CartProvider = ({ children }) => {
     showToast(`Added ${dish.name} to cart`, 'success');
   };
 
-  // Update item quantity
   const updateQuantity = (dishId, newQty) => {
     if (newQty <= 0) {
       removeFromCart(dishId);
@@ -75,7 +79,6 @@ export const CartProvider = ({ children }) => {
     );
   };
 
-  // Remove single item
   const removeFromCart = (dishId) => {
     setItems((prev) => {
       const filtered = prev.filter((i) => i._id !== dishId);
@@ -87,16 +90,14 @@ export const CartProvider = ({ children }) => {
     });
   };
 
-  // Clear cart
   const clearCart = () => {
     setItems([]);
     setRestaurant(null);
     setCoupon(null);
-    localStorage.removeItem('quickbite_cart');
-    localStorage.removeItem('quickbite_cart_restaurant');
+    localStorage.removeItem(cartKey);
+    localStorage.removeItem(restKey);
   };
 
-  // Apply Coupon code
   const applyCoupon = async (code) => {
     try {
       const res = await api.post('/coupons/validate', {
@@ -115,23 +116,22 @@ export const CartProvider = ({ children }) => {
     }
   };
 
-  // Remove coupon
   const removeCoupon = () => {
     setCoupon(null);
     showToast('Coupon removed', 'info');
   };
 
-  // Calculations
   const itemCount = items.reduce((acc, curr) => acc + curr.quantity, 0);
   const subtotal = items.reduce((acc, curr) => {
     const itemPrice = curr.discountPrice || curr.price;
     return acc + itemPrice * curr.quantity;
   }, 0);
 
-  const deliveryFee = items.length > 0 ? (restaurant?.deliveryFee || 35) : 0;
-  const tax = items.length > 0 ? Math.round(subtotal * 0.05) : 0; // 5% GST
+  // ZERO HIDDEN CHARGES POLICY: Customer pays exact item total (minus any promo discount)
+  const deliveryFee = 0;
+  const tax = 0;
   const discount = coupon ? coupon.discount : 0;
-  const total = Math.max(0, subtotal + deliveryFee + tax - discount);
+  const total = Math.max(0, subtotal - discount);
 
   return (
     <CartContext.Provider
@@ -156,6 +156,64 @@ export const CartProvider = ({ children }) => {
       }}
     >
       {children}
+
+      {pendingReplace && (
+        <div className="qb-modal-overlay" onClick={() => setPendingReplace(null)}>
+          <div
+            className="qb-modal qb-replace-modal animate-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="qb-modal__header">
+              <div className="qb-replace-modal__head-left">
+                <span className="qb-replace-modal__icon">
+                  <ShoppingBag size={18} />
+                </span>
+                <h3 className="qb-modal__title">Replace cart item?</h3>
+              </div>
+              <button
+                type="button"
+                className="qb-modal__close"
+                onClick={() => setPendingReplace(null)}
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="qb-modal__body">
+              <p className="qb-replace-modal__text">
+                Your cart has items from <strong>{restaurant?.name}</strong>. Discard them and add{' '}
+                <strong>{pendingReplace.dish?.name}</strong> from{' '}
+                <strong>{pendingReplace.currentRestaurant?.name}</strong>?
+              </p>
+              <div className="qb-replace-modal__actions">
+                <Button
+                  variant="outline"
+                  size="md"
+                  fullWidth
+                  onClick={() => setPendingReplace(null)}
+                >
+                  Keep Current
+                </Button>
+                <Button
+                  variant="primary"
+                  size="md"
+                  fullWidth
+                  onClick={() => {
+                    const { dish, currentRestaurant } = pendingReplace;
+                    setItems([{ ...dish, quantity: 1 }]);
+                    setRestaurant(currentRestaurant);
+                    setCoupon(null);
+                    setPendingReplace(null);
+                    showToast(`Added ${dish.name} from ${currentRestaurant.name}`, 'success');
+                  }}
+                >
+                  Replace Cart
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </CartContext.Provider>
   );
 };

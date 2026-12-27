@@ -1,0 +1,13 @@
+{
+  "appId": "com.thequickbites.app",
+  "appName": "TheQuickBites",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#FAF8F3"
+  }
+}

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Trash2, FolderTree, Edit2 } from 'lucide-react';
+import { Plus, Trash2, GripVertical } from 'lucide-react';
 import api from '../../services/api';
 import Button from '../../components/common/Button';
 import Modal from '../../components/common/Modal';
@@ -10,19 +10,21 @@ const AdminCategoryManagement = () => {
   const { showToast } = useToast();
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [dragIdx, setDragIdx] = useState(null);
 
-  // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [name, setName] = useState('');
   const [image, setImage] = useState('');
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const fetchCategories = async () => {
     try {
       const res = await api.get('/categories');
-      if (res.data.success) {
-        setCategories(res.data.categories);
+      if (res.data?.success) {
+        setCategories(res.data.categories || []);
       }
     } catch (err) {
       console.error('Failed to load categories:', err);
@@ -35,6 +37,26 @@ const AdminCategoryManagement = () => {
     fetchCategories();
   }, []);
 
+  const handleDropCategory = async (dropIdx) => {
+    if (dragIdx === null || dragIdx === dropIdx) {
+      setDragIdx(null);
+      return;
+    }
+    const next = [...categories];
+    const [moved] = next.splice(dragIdx, 1);
+    next.splice(dropIdx, 0, moved);
+    setCategories(next);
+    setDragIdx(null);
+
+    try {
+      await api.put('/categories/reorder', { orderedIds: next.map((c) => c._id) });
+      showToast('Category display order saved!', 'success');
+    } catch {
+      showToast('Failed to save category order', 'error');
+      fetchCategories();
+    }
+  };
+
   const handleCreateCategory = async (e) => {
     e.preventDefault();
     if (!name.trim()) return;
@@ -43,10 +65,13 @@ const AdminCategoryManagement = () => {
     try {
       const res = await api.post('/categories', {
         name: name.trim(),
-        image: image.trim() || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80',
-        description: description.trim()
+        image:
+          image.trim() ||
+          'https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=400&q=80',
+        description: description.trim(),
+        displayOrder: categories.length + 1
       });
-      if (res.data.success) {
+      if (res.data?.success) {
         showToast('Category created!', 'success');
         setIsModalOpen(false);
         setName('');
@@ -54,130 +79,147 @@ const AdminCategoryManagement = () => {
         setDescription('');
         fetchCategories();
       }
-    } catch (err) {
+    } catch {
       showToast('Failed to create category', 'error');
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDeleteCategory = async (id) => {
-    if (!window.confirm('Delete category?')) return;
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await api.delete(`/categories/${id}`);
+      await api.delete(`/categories/${deleteTarget._id}`);
       showToast('Category removed', 'info');
-      setCategories((prev) => prev.filter((c) => c._id !== id));
-    } catch (err) {
-      showToast('Failed to delete', 'error');
+      setCategories((prev) => prev.filter((c) => c._id !== deleteTarget._id));
+      setDeleteTarget(null);
+    } catch {
+      showToast('Failed to delete category', 'error');
+    } finally {
+      setDeleting(false);
     }
   };
 
   return (
-    <div style={{ padding: '30px', maxWidth: '1000px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+    <div className="zadmin-wrap">
+      <div className="zadmin-page-head">
         <div>
-          <h1 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 6px 0' }}>
-            Cuisine Categories Directory
-          </h1>
-          <p style={{ color: '#A3A3A3', fontSize: '14px', margin: 0 }}>
-            Configure the platform taxonomy for Biryani, Pizza, Thalis, South Indian, and Desserts.
-          </p>
+          <h1>Food Categories (Drag &amp; Drop Order)</h1>
+          <p>HomePage par dikhne wali food categories ko drag karke arrange karein ya nayi add karein.</p>
         </div>
 
         <Button variant="primary" icon={Plus} onClick={() => setIsModalOpen(true)}>
-          Add New Category
+          Add Category
         </Button>
       </div>
 
       {loading ? (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '16px' }}>
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} height="120px" borderRadius="12px" />
-          ))}
-        </div>
+        <Skeleton height="240px" borderRadius="18px" />
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '16px' }}>
-          {categories.map((cat) => (
+        <div className="zadmin-cat-grid">
+          {categories.map((cat, idx) => (
             <div
               key={cat._id}
-              style={{
-                backgroundColor: '#1C1C1C',
-                border: '1px solid #333333',
-                borderRadius: '12px',
-                padding: '16px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '12px'
-              }}
+              draggable
+              onDragStart={() => setDragIdx(idx)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={() => handleDropCategory(idx)}
+              onDragEnd={() => setDragIdx(null)}
+              className={`zadmin-panel zadmin-cat-card ${
+                dragIdx === idx ? 'zadmin-row--dragging' : ''
+              }`}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div className="zadmin-vendor-cell">
+                <span className="zadmin-drag-handle" title="Drag to reorder">
+                  <GripVertical size={16} />
+                </span>
                 <img
                   src={cat.image}
                   alt={cat.name}
-                  style={{ width: '48px', height: '48px', borderRadius: '50%', objectFit: 'cover' }}
+                  style={{ borderRadius: '50%' }}
+                  onError={(e) => {
+                    e.currentTarget.src =
+                      'https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=200&q=80';
+                  }}
                 />
                 <div>
-                  <h4 style={{ margin: 0, fontSize: '14px', color: '#FFFFFF' }}>{cat.name}</h4>
-                  <span style={{ fontSize: '11px', color: '#737373' }}>/{cat.slug}</span>
+                  <strong>{cat.name}</strong>
+                  <small className="zadmin-muted-sub">Position #{idx + 1}</small>
                 </div>
               </div>
 
               <button
-                onClick={() => handleDeleteCategory(cat._id)}
-                style={{ background: 'none', border: 'none', color: '#EF4444', cursor: 'pointer', padding: '4px' }}
+                type="button"
+                onClick={() => setDeleteTarget(cat)}
+                className="zvendor-icon-btn zvendor-icon-btn--danger"
+                aria-label={`Delete ${cat.name}`}
               >
-                <Trash2 size={16} />
+                <Trash2 size={14} />
               </button>
             </div>
           ))}
         </div>
       )}
 
-      {/* Add Modal */}
-      <Modal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        title="Add Food Cuisine Category"
-      >
-        <form onSubmit={handleCreateCategory} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div>
-            <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Category Name *</label>
+      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Add Food Category">
+        <form onSubmit={handleCreateCategory} className="zprof-modal-form">
+          <div className="qb-field">
+            <label className="qb-field__label">Category Name *</label>
             <input
               type="text"
+              required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Chinese & Wok"
-              style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
+              placeholder="e.g. Chole Bhature"
+              className="qb-field__input qb-field__input--plain"
             />
           </div>
-
-          <div>
-            <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Cover Image URL</label>
+          <div className="qb-field">
+            <label className="qb-field__label">Circle Image URL</label>
             <input
               type="text"
               value={image}
               onChange={(e) => setImage(e.target.value)}
               placeholder="https://images.unsplash.com/..."
-              style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
+              className="qb-field__input qb-field__input--plain"
             />
           </div>
-
-          <div>
-            <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Short Description</label>
+          <div className="qb-field">
+            <label className="qb-field__label">Short Description</label>
             <input
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Noodles, dimsums, hot soups..."
-              style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
+              placeholder="Spicy street food picks"
+              className="qb-field__input qb-field__input--plain"
             />
           </div>
-
-          <Button variant="primary" type="submit" loading={saving} style={{ marginTop: '8px' }}>
-            Save Category
+          <Button variant="primary" type="submit" fullWidth loading={saving}>
+            Create Category
           </Button>
         </form>
+      </Modal>
+
+      <Modal
+        isOpen={!!deleteTarget}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        title="Delete Category?"
+        maxWidth="380px"
+      >
+        <div className="zprof-modal-form">
+          <p className="zprof-modal-muted">
+            Remove <strong>{deleteTarget?.name}</strong> from HomePage categories?
+          </p>
+          <div className="qb-replace-modal__actions">
+            <Button variant="outline" fullWidth disabled={deleting} onClick={() => setDeleteTarget(null)}>
+              Cancel
+            </Button>
+            <Button variant="danger" fullWidth loading={deleting} onClick={handleConfirmDelete}>
+              Delete
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

@@ -1,182 +1,144 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Home, ShoppingBag, Heart, Bell, User } from 'lucide-react';
+import {
+  Home,
+  ShoppingBag,
+  Heart,
+  ReceiptText,
+  User,
+  LayoutDashboard,
+  ClipboardList,
+  UtensilsCrossed,
+  Wallet,
+  Settings,
+  ShieldCheck,
+  Users
+} from 'lucide-react';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 
 const BottomNav = () => {
-  const { itemCount, setIsCartOpen } = useCart();
-  const { isAuthenticated, user } = useAuth();
+  const { itemCount, isCartOpen, setIsCartOpen } = useCart();
+  const { isAuthenticated, role } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
-  const isHome = location.pathname === '/';
-  const isWishlist = location.pathname === '/wishlist';
-  const isProfile = location.pathname === '/profile';
+  if (role === 'vendor') {
+    const vendorItems = [
+      { to: '/vendor/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { to: '/vendor/orders', label: 'Orders', icon: ClipboardList },
+      { to: '/vendor/menu', label: 'Menu', icon: UtensilsCrossed },
+      { to: '/vendor/earnings', label: 'Earnings', icon: Wallet },
+      { to: '/vendor/settings', label: 'Kitchen', icon: Settings }
+    ];
+
+    return (
+      <nav className="qb-bottom-nav" aria-label="Vendor Navigation">
+        {vendorItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = location.pathname === item.to;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={`qb-bottom-nav__item ${isActive ? 'qb-bottom-nav__item--active' : ''}`}
+            >
+              <Icon size={20} strokeWidth={1.75} />
+              <span>{item.label}</span>
+            </NavLink>
+          );
+        })}
+      </nav>
+    );
+  }
+
+  if (role === 'admin') {
+    const adminItems = [
+      { to: '/admin/dashboard', label: 'Overview', icon: LayoutDashboard },
+      { to: '/admin/vendor-approvals', label: 'Approvals', icon: ShieldCheck },
+      { to: '/admin/orders', label: 'Orders', icon: ClipboardList },
+      { to: '/admin/users', label: 'Users', icon: Users },
+      { to: '/admin/settings', label: 'Settings', icon: Settings }
+    ];
+
+    return (
+      <nav className="qb-bottom-nav" aria-label="Admin Navigation">
+        {adminItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = location.pathname === item.to;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={`qb-bottom-nav__item ${isActive ? 'qb-bottom-nav__item--active' : ''}`}
+            >
+              <Icon size={20} strokeWidth={1.75} />
+              <span>{item.label}</span>
+            </NavLink>
+          );
+        })}
+      </nav>
+    );
+  }
+
+  const isHome = !isCartOpen && location.pathname === '/';
+  const isWishlist = !isCartOpen && location.pathname === '/wishlist';
+  const isOrders = !isCartOpen && location.pathname.startsWith('/orders');
+  const isProfile = !isCartOpen && location.pathname === '/profile';
 
   return (
-    <div
-      className="floating-bottom-dock"
-      style={{
-        position: 'fixed',
-        bottom: '22px',
-        left: '50%',
-        transform: 'translateX(-50%)',
-        backgroundColor: 'rgba(28, 28, 28, 0.92)',
-        backdropFilter: 'blur(20px)',
-        WebkitBackdropFilter: 'blur(20px)',
-        border: '1px solid rgba(255, 255, 255, 0.12)',
-        borderRadius: '9999px',
-        padding: '6px 14px',
-        display: 'flex',
-        alignItems: 'center',
-        gap: '14px',
-        zIndex: 9000,
-        boxShadow: '0 16px 45px rgba(0, 0, 0, 0.85), 0 0 25px rgba(255, 114, 0, 0.12)'
-      }}
-    >
-      {/* 1. Home - Active Circle */}
+    <nav className="qb-bottom-nav" aria-label="Mobile Navigation">
       <NavLink
         to="/"
-        style={{
-          width: '42px',
-          height: '42px',
-          borderRadius: '50%',
-          backgroundColor: isHome ? '#FF7200' : 'transparent',
-          backgroundImage: isHome ? 'linear-gradient(135deg, #FF7200 0%, #FF5500 100%)' : 'none',
-          color: isHome ? '#FFFFFF' : '#8E8E93',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          textDecoration: 'none',
-          boxShadow: isHome ? '0 4px 16px rgba(255, 114, 0, 0.45)' : 'none',
-          transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)'
-        }}
-        aria-label="Home"
+        onClick={() => setIsCartOpen(false)}
+        className={`qb-bottom-nav__item ${isHome ? 'qb-bottom-nav__item--active' : ''}`}
       >
-        <Home size={20} color={isHome ? '#FFFFFF' : '#9E9E9E'} />
+        <Home size={20} strokeWidth={1.75} />
+        <span>Home</span>
       </NavLink>
 
-      {/* 2. Cart / Shopping Bag Button */}
       <button
-        onClick={() => setIsCartOpen(true)}
-        style={{
-          width: '40px',
-          height: '40px',
-          borderRadius: '50%',
-          backgroundColor: 'transparent',
-          border: 'none',
-          color: '#9E9E9E',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          cursor: 'pointer',
-          position: 'relative',
-          transition: 'color 0.2s ease'
-        }}
-        onMouseEnter={(e) => (e.currentTarget.style.color = '#FFFFFF')}
-        onMouseLeave={(e) => (e.currentTarget.style.color = '#9E9E9E')}
-        aria-label="Shopping Cart"
+        type="button"
+        className={`qb-bottom-nav__item ${isCartOpen ? 'qb-bottom-nav__item--active' : ''}`}
+        onClick={() => setIsCartOpen(!isCartOpen)}
       >
-        <ShoppingBag size={20} />
-        {itemCount > 0 && (
-          <span
-            style={{
-              position: 'absolute',
-              top: '4px',
-              right: '2px',
-              backgroundColor: '#FF7200',
-              color: '#FFFFFF',
-              borderRadius: '9999px',
-              minWidth: '16px',
-              height: '16px',
-              fontSize: '10px',
-              fontWeight: 800,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '0 4px',
-              boxShadow: '0 2px 6px rgba(0,0,0,0.6)'
-            }}
-          >
-            {itemCount}
-          </span>
-        )}
+        <span className="qb-bottom-nav__icon-wrap">
+          <ShoppingBag size={20} strokeWidth={1.75} />
+          {itemCount > 0 && <span className="qb-bottom-nav__badge">{itemCount}</span>}
+        </span>
+        <span>Cart</span>
       </button>
 
-      {/* 3. Wishlist / Heart */}
       <NavLink
         to="/wishlist"
-        style={{
-          width: '40px',
-          height: '40px',
-          borderRadius: '50%',
-          backgroundColor: isWishlist ? '#FF7200' : 'transparent',
-          backgroundImage: isWishlist ? 'linear-gradient(135deg, #FF7200 0%, #FF5500 100%)' : 'none',
-          color: isWishlist ? '#FFFFFF' : '#9E9E9E',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          textDecoration: 'none',
-          boxShadow: isWishlist ? '0 4px 16px rgba(255, 114, 0, 0.45)' : 'none',
-          transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)'
-        }}
-        aria-label="Wishlist"
+        onClick={() => setIsCartOpen(false)}
+        className={`qb-bottom-nav__item ${isWishlist ? 'qb-bottom-nav__item--active' : ''}`}
       >
-        <Heart size={20} />
+        <Heart size={20} strokeWidth={1.75} />
+        <span>Saved</span>
       </NavLink>
 
-      {/* 4. Notifications / Bell */}
       <button
+        type="button"
+        className={`qb-bottom-nav__item ${isOrders ? 'qb-bottom-nav__item--active' : ''}`}
         onClick={() => {
-          if (isAuthenticated) {
-            navigate('/orders');
-          } else {
-            navigate('/login');
-          }
+          setIsCartOpen(false);
+          navigate(isAuthenticated ? '/orders' : '/login');
         }}
-        style={{
-          width: '40px',
-          height: '40px',
-          borderRadius: '50%',
-          backgroundColor: 'transparent',
-          border: 'none',
-          color: '#9E9E9E',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          cursor: 'pointer',
-          transition: 'color 0.2s ease'
-        }}
-        onMouseEnter={(e) => (e.currentTarget.style.color = '#FFFFFF')}
-        onMouseLeave={(e) => (e.currentTarget.style.color = '#9E9E9E')}
-        aria-label="Orders & Notifications"
       >
-        <Bell size={20} />
+        <ReceiptText size={20} strokeWidth={1.75} />
+        <span>Orders</span>
       </button>
 
-      {/* 5. User / Profile */}
       <NavLink
         to="/profile"
-        style={{
-          width: '40px',
-          height: '40px',
-          borderRadius: '50%',
-          backgroundColor: isProfile ? '#FF7200' : 'transparent',
-          backgroundImage: isProfile ? 'linear-gradient(135deg, #FF7200 0%, #FF5500 100%)' : 'none',
-          color: isProfile ? '#FFFFFF' : '#9E9E9E',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          textDecoration: 'none',
-          boxShadow: isProfile ? '0 4px 16px rgba(255, 114, 0, 0.45)' : 'none',
-          transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)'
-        }}
-        aria-label="Profile"
+        onClick={() => setIsCartOpen(false)}
+        className={`qb-bottom-nav__item ${isProfile ? 'qb-bottom-nav__item--active' : ''}`}
       >
-        <User size={20} />
+        <User size={20} strokeWidth={1.75} />
+        <span>Account</span>
       </NavLink>
-    </div>
+    </nav>
   );
 };
 

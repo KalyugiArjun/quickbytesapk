@@ -33,29 +33,19 @@ const Sidebar = () => {
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  // 22 Specified Admin Sidebar items
   const adminLinks = [
-    { to: '/admin/dashboard', label: '1. Overview', icon: LayoutDashboard },
-    { to: '/admin/users', label: '2. Customers', icon: Users },
-    { to: '/admin/restaurants', label: '3. Vendors', icon: Store },
-    { to: '/admin/vendor-approvals', label: '4. Vendor Approvals', icon: CheckSquare },
-    { to: '/admin/restaurants', label: '5. Restaurants', icon: Store },
-    { to: '/admin/food-management', label: '6. Food Management', icon: UtensilsCrossed },
-    { to: '/admin/categories', label: '7. Food Categories', icon: FolderTree },
-    { to: '/admin/orders', label: '8. All Orders', icon: Activity },
-    { to: '/admin/payments', label: '9. Payments', icon: CreditCard },
-    { to: '/admin/payments', label: '10. Transactions', icon: DollarSign },
-    { to: '/admin/coupons', label: '11. Coupons', icon: Tag },
-    { to: '/admin/coupons', label: '12. Offers', icon: Percent },
-    { to: '/admin/reviews-complaints', label: '13. Reviews', icon: Star },
-    { to: '/admin/reviews-complaints', label: '14. Complaints', icon: AlertCircle },
-    { to: '/admin/dashboard', label: '15. Notifications', icon: Bell },
-    { to: '/admin/reports', label: '16. Reports', icon: FileText },
-    { to: '/admin/reports', label: '17. Analytics', icon: BarChart3 },
-    { to: '/admin/permissions', label: '18. Admin Management', icon: Shield },
-    { to: '/admin/permissions', label: '19. Roles & Permissions', icon: Key },
-    { to: '/admin/settings', label: '20. Settings', icon: Settings },
-    { to: '/profile', label: '21. Profile', icon: User }
+    { to: '/admin/dashboard', label: 'Overview & Earnings', icon: LayoutDashboard },
+    { to: '/admin/restaurants', label: 'Vendors & Drag Priority', icon: Store },
+    { to: '/admin/vendor-approvals', label: 'Vendor Approvals', icon: CheckSquare },
+    { to: '/admin/food-management', label: 'HomePage Food Control', icon: UtensilsCrossed },
+    { to: '/admin/categories', label: 'Categories Order', icon: FolderTree },
+    { to: '/admin/orders', label: 'All Live Orders', icon: Activity },
+    { to: '/admin/payments', label: 'Payments & Ledger', icon: CreditCard },
+    { to: '/admin/coupons', label: 'Coupons & Deals', icon: Tag },
+    { to: '/admin/users', label: 'Users & Wallets', icon: Users },
+    { to: '/admin/reviews-complaints', label: 'Feedbacks & Reviews', icon: Star },
+    { to: '/admin/reports', label: 'Reports & Analytics', icon: BarChart3 },
+    { to: '/admin/settings', label: 'Site Control & Broadcast', icon: Settings }
   ];
 
   // Vendor Portal Links
@@ -83,17 +73,17 @@ const Sidebar = () => {
         className="sidebar-mobile-toggle"
         style={{
           position: 'fixed',
-          top: '80px',
+          top: '76px',
           left: '12px',
           zIndex: 9999,
-          backgroundColor: '#FF7900',
+          backgroundColor: '#E23744',
           color: '#FFFFFF',
           border: 'none',
           borderRadius: '8px',
           padding: '8px',
           cursor: 'pointer',
-          display: 'none', // Controlled by media query
-          boxShadow: '0 4px 12px rgba(0,0,0,0.5)'
+          display: 'none',
+          boxShadow: '0 4px 12px rgba(28, 28, 28, 0.14)'
         }}
       >
         {mobileOpen ? <X size={20} /> : <Menu size={20} />}
@@ -103,11 +93,11 @@ const Sidebar = () => {
       <aside
         className={`dashboard-sidebar ${mobileOpen ? 'open' : ''}`}
         style={{
-          width: '260px',
-          height: 'calc(100vh - 72px)',
-          backgroundColor: '#1C1C1C',
-          borderRight: '1px solid #333333',
-          padding: '20px 14px',
+          width: '256px',
+          height: 'calc(100vh - 64px)',
+          backgroundColor: '#FFFFFF',
+          borderRight: '1px solid #EAE6DC',
+          padding: '16px 12px',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
@@ -119,21 +109,21 @@ const Sidebar = () => {
           {/* Header pill */}
           <div
             style={{
-              padding: '12px 14px',
-              backgroundColor: '#242424',
-              border: '1px solid #333333',
-              borderRadius: '10px',
-              marginBottom: '20px'
+              padding: '12px',
+              backgroundColor: '#123524',
+              border: '1px solid rgba(255, 138, 0, 0.3)',
+              borderRadius: '14px',
+              marginBottom: '16px'
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
-              <span style={{ fontSize: '11px', color: '#A3A3A3', fontWeight: 700, textTransform: 'uppercase' }}>
-                CONSOLE
+              <span style={{ fontSize: '10px', color: '#FF8A00', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                {role === 'admin' ? 'Laptop Console' : 'Vendor Portal'}
               </span>
               <Badge variant={role}>{role}</Badge>
             </div>
             <div style={{ fontSize: '14px', fontWeight: 800, color: '#FFFFFF', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {role === 'vendor' ? (restaurant?.name || 'My Kitchen') : 'QuickBite Super Admin'}
+              {role === 'vendor' ? (restaurant?.name || user?.name || 'My Kitchen') : 'TheQuickBites Admin'}
             </div>
           </div>
 
@@ -149,16 +139,15 @@ const Sidebar = () => {
                   style={({ isActive }) => ({
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '12px',
-                    padding: '10px 14px',
+                    gap: '10px',
+                    padding: '9px 12px',
                     borderRadius: '8px',
                     fontSize: '13px',
                     fontWeight: 600,
                     textDecoration: 'none',
-                    transition: 'all 0.2s ease',
-                    backgroundColor: isActive ? 'rgba(255, 121, 0, 0.15)' : 'transparent',
-                    color: isActive ? '#FF7900' : '#A3A3A3',
-                    borderLeft: isActive ? '3px solid #FF7900' : '3px solid transparent'
+                    backgroundColor: isActive ? '#FDF0F1' : 'transparent',
+                    color: isActive ? '#E23744' : '#666666',
+                    borderLeft: isActive ? '3px solid #E23744' : '3px solid transparent'
                   })}
                 >
                   <Icon size={16} />
@@ -170,26 +159,26 @@ const Sidebar = () => {
         </div>
 
         {/* Logout item */}
-        <div style={{ borderTop: '1px solid #2E2E2E', paddingTop: '12px', marginTop: '16px' }}>
+        <div style={{ borderTop: '1px solid #EDEDED', paddingTop: '12px', marginTop: '16px' }}>
           <button
             onClick={handleLogout}
             style={{
               width: '100%',
               display: 'flex',
               alignItems: 'center',
-              gap: '12px',
-              padding: '10px 14px',
+              gap: '10px',
+              padding: '9px 12px',
               borderRadius: '8px',
               backgroundColor: 'transparent',
               border: 'none',
-              color: '#EF4444',
+              color: '#E23744',
               fontSize: '13px',
-              fontWeight: 700,
+              fontWeight: 600,
               cursor: 'pointer'
             }}
           >
             <LogOut size={16} />
-            <span>22. Logout</span>
+            <span>Logout</span>
           </button>
         </div>
       </aside>

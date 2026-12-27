@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ShoppingBag, ArrowRight, RotateCcw, Clock } from 'lucide-react';
+import { ShoppingBag, ArrowRight, RotateCcw, ChevronLeft, Clock, ReceiptText } from 'lucide-react';
 import api from '../../services/api';
 import Badge from '../../components/common/Badge';
 import Button from '../../components/common/Button';
-import EmptyState from '../../components/common/EmptyState';
+import BottomNav from '../../components/common/BottomNav';
 import { Skeleton } from '../../components/common/Skeleton';
 import { useCart } from '../../context/CartContext';
 import { useToast } from '../../context/ToastContext';
@@ -12,7 +12,8 @@ import { useToast } from '../../context/ToastContext';
 const CustomerOrdersPage = () => {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const { addToCart } = useCart();
+  const [filterTab, setFilterTab] = useState('all'); // 'all' | 'active' | 'delivered'
+  const { addToCart, setIsCartOpen } = useCart();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -21,7 +22,7 @@ const CustomerOrdersPage = () => {
       try {
         const res = await api.get('/orders/my-orders');
         if (res.data.success) {
-          setOrders(res.data.orders);
+          setOrders(res.data.orders || []);
         }
       } catch (err) {
         console.error('Failed to load customer orders:', err);
@@ -31,103 +32,188 @@ const CustomerOrdersPage = () => {
     };
 
     fetchMyOrders();
+    window.addEventListener('tqb:order-update', fetchMyOrders);
+    return () => window.removeEventListener('tqb:order-update', fetchMyOrders);
   }, []);
+
+  useEffect(() => {
+    const nodes = document.querySelectorAll('.zsubpage .home-reveal');
+    if (!nodes.length) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      nodes.forEach((el) => el.classList.add('home-reveal--visible'));
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('home-reveal--visible');
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.01, rootMargin: '0px 0px 80px 0px' }
+    );
+
+    nodes.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [loading, filterTab, orders.length]);
 
   const handleReorder = (order) => {
     if (order.items && order.items.length > 0 && order.restaurantId) {
       order.items.forEach((item) => {
-        addToCart(item, order.restaurantId);
+        addToCart(
+          {
+            _id: item.menuItemId || `${order._id}-${item.name}`,
+            name: item.name,
+            price: item.price,
+            image: item.image,
+            quantity: item.quantity || 1
+          },
+          order.restaurantId
+        );
       });
       showToast('Items added to cart!', 'success');
-      navigate('/checkout');
+      setIsCartOpen(true);
     }
   };
 
+  const activeCount = orders.filter(
+    (o) => !['delivered', 'cancelled'].includes(o.orderStatus)
+  ).length;
+  const deliveredCount = orders.filter((o) => o.orderStatus === 'delivered').length;
+
+  const filteredOrders = orders.filter((o) => {
+    if (filterTab === 'active') return !['delivered', 'cancelled'].includes(o.orderStatus);
+    if (filterTab === 'delivered') return o.orderStatus === 'delivered';
+    return true;
+  });
+
   return (
-    <div style={{ minHeight: '80vh', padding: '40px 0' }}>
-      <div className="container">
-        <div style={{ marginBottom: '30px' }}>
-          <h1 style={{ fontSize: '28px', fontWeight: 800, margin: '0 0 6px 0' }}>
-            My Orders
-          </h1>
-          <p style={{ color: '#A3A3A3', fontSize: '14px', margin: 0 }}>
-            Track active deliveries and review your previous feasts.
-          </p>
+    <div className="zsubpage zsub-fade-enter">
+      <div className="zprof-mobile-bar">
+        <button
+          type="button"
+          className="zprof-back-btn"
+          onClick={() => navigate('/')}
+          aria-label="Back to home"
+        >
+          <ChevronLeft size={20} />
+        </button>
+        <h1 className="zprof-mobile-title">
+          Your <span className="zprof-title-accent">Orders</span>
+        </h1>
+        <span className="zsubpage-count-pill">{orders.length}</span>
+      </div>
+
+      <div className="container zsubpage-container">
+        {/* Unified Forest-Green Hero Banner (Matches Cart & Saved) */}
+        <div className="zsub-banner zsub-banner--pop">
+          <div className="zsub-banner__row">
+            <span className="zsub-banner__icon">
+              <ReceiptText size={16} />
+            </span>
+            <div className="zsub-banner__text">
+              <strong>Live Tracking &amp; Past Orders</strong>
+              <span>
+                {activeCount > 0
+                  ? `${activeCount} active ${activeCount === 1 ? 'order' : 'orders'} in progress`
+                  : `${deliveredCount} completed street-food deliveries`}
+              </span>
+            </div>
+            <span className="zsub-banner__badge">{orders.length}</span>
+          </div>
+        </div>
+
+        {/* Segmented Pill Tabs */}
+        <div className="zsubpage-tabs">
+          {[
+            { id: 'all', label: `All (${orders.length})` },
+            { id: 'active', label: `Active (${activeCount})` },
+            { id: 'delivered', label: `Delivered (${deliveredCount})` }
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={`zsubpage-tab ${filterTab === tab.id ? 'zsubpage-tab--active' : ''}`}
+              onClick={() => setFilterTab(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
 
         {loading ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div className="zorders-list">
             {Array.from({ length: 3 }).map((_, i) => (
-              <Skeleton key={i} height="120px" borderRadius="12px" />
+              <Skeleton key={i} height="144px" borderRadius="18px" />
             ))}
           </div>
-        ) : orders.length === 0 ? (
-          <EmptyState
-            icon={ShoppingBag}
-            title="No orders yet"
-            message="Looks like you haven't indulged yet. Explore top restaurants and start ordering!"
-            actionText="Explore Restaurants"
-            onAction={() => navigate('/restaurants')}
-          />
+        ) : filteredOrders.length === 0 ? (
+          <div className="zsub-empty-card home-reveal">
+            <div className="zsub-empty-card__icon">
+              <ShoppingBag size={28} />
+            </div>
+            <h3 className="zsub-empty-card__title">
+              {filterTab === 'all' ? 'No orders yet' : `No ${filterTab} orders`}
+            </h3>
+            <p className="zsub-empty-card__desc">
+              Explore verified local street-food stalls and place your first order!
+            </p>
+            <Button variant="primary" size="md" onClick={() => navigate('/restaurants')}>
+              Explore Vendors
+            </Button>
+          </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            {orders.map((order) => (
-              <div
-                key={order._id}
-                style={{
-                  backgroundColor: '#1C1C1C',
-                  border: '1px solid #333333',
-                  borderRadius: '14px',
-                  padding: '20px 24px',
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '20px',
-                  transition: 'border-color 0.2s ease'
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.borderColor = '#FF7900')}
-                onMouseLeave={(e) => (e.currentTarget.style.borderColor = '#333333')}
-              >
-                {/* Left: Restaurant & Item overview */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+          <div key={filterTab} className="zorders-list home-stagger-grid">
+            {filteredOrders.map((order) => (
+              <div key={order._id} className="zorder-card">
+                <div className="zorder-card__top">
                   <img
-                    src={order.restaurantId?.logo || 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=100&q=80'}
-                    alt="Logo"
-                    style={{ width: '56px', height: '56px', borderRadius: '10px', objectFit: 'cover' }}
+                    src={order.restaurantId?.logo || '/vendors/vendor-1.jpg'}
+                    alt={order.restaurantId?.name || 'Vendor'}
+                    className="zorder-card__logo"
+                    onError={(e) => {
+                      e.currentTarget.src = '/vendors/vendor-1.jpg';
+                    }}
                   />
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
-                      <h3 style={{ fontSize: '17px', fontWeight: 700, margin: 0, color: '#FFFFFF' }}>
-                        {order.restaurantId?.name || 'QuickBite Kitchen'}
+
+                  <div className="zorder-card__head">
+                    <div className="zorder-card__title-row">
+                      <h3 className="zorder-card__vendor">
+                        {order.restaurantId?.name || 'Local Street Vendor'}
                       </h3>
-                      <Badge variant={order.orderStatus}>{order.orderStatus.replace('_', ' ')}</Badge>
+                      <Badge variant={order.orderStatus}>
+                        {order.orderStatus.replace(/_/g, ' ')}
+                      </Badge>
                     </div>
-
-                    <div style={{ fontSize: '13px', color: '#A3A3A3', marginBottom: '4px' }}>
-                      Order #{order.orderNumber} • {new Date(order.createdAt).toLocaleDateString()}
-                    </div>
-
-                    <div style={{ fontSize: '13px', color: '#E5E5E5' }}>
-                      {order.items.map((i) => `${i.name} (×${i.quantity})`).join(', ')}
+                    <div className="zorder-card__meta">
+                      <span>#{order.orderNumber}</span>
+                      <span>•</span>
+                      <Clock size={11} />
+                      <span>{new Date(order.createdAt).toLocaleDateString()}</span>
                     </div>
                   </div>
                 </div>
 
-                {/* Right: Amount & Actions */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: '18px', fontWeight: 900, color: '#FF7900' }}>
-                      ₹{order.totalAmount.toFixed(2)}
-                    </div>
-                    <div style={{ fontSize: '12px', color: '#737373', textTransform: 'uppercase' }}>
+                <div className="zorder-card__items">
+                  {order.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}
+                </div>
+
+                <div className="zorder-card__footer">
+                  <div className="zorder-card__total-wrap">
+                    <strong className="zorder-card__total">
+                      ₹{Math.round(order.totalAmount || 0)}
+                    </strong>
+                    <span className="zorder-card__pay">
                       {order.paymentMethod} • {order.paymentStatus}
-                    </div>
+                    </span>
                   </div>
 
-                  <div style={{ display: 'flex', gap: '10px' }}>
+                  <div className="zorder-card__actions">
                     <Button
-                      variant="secondary"
+                      variant="outline"
                       size="sm"
                       onClick={() => handleReorder(order)}
                       icon={RotateCcw}
@@ -146,6 +232,8 @@ const CustomerOrdersPage = () => {
           </div>
         )}
       </div>
+
+      <BottomNav />
     </div>
   );
 };

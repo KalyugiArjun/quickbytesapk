@@ -14,13 +14,30 @@ import Coupon from '../models/Coupon.js';
 import Order from '../models/Order.js';
 import Review from '../models/Review.js';
 import { protect } from '../middleware/auth.js';
+import { register, topupWallet, resetPassword } from '../controllers/authController.js';
+import crypto from 'crypto';
+import { sanitizeInput, securityHeaders, createRateLimiter } from '../middleware/security.js';
+import errorHandler from '../middleware/errorHandler.js';
+import { hasValidImageMagicBytes, validateUploadedImage } from '../middleware/upload.js';
+import {
+  isValidCoordinates,
+  calculateHaversineKm,
+  getBoundingBox,
+  formatDistance
+} from '../utils/geo.js';
+import { getAllRestaurants, getRestaurantById } from '../controllers/restaurantController.js';
 import {
   createOrder,
   getOrderById,
   updateOrderStatus,
   cancelOrder
 } from '../controllers/orderController.js';
-import { toggleAvailability } from '../controllers/menuController.js';
+import {
+  toggleAvailability,
+  getAllMenuItems,
+  getMenuByRestaurant,
+  updateMenuItem
+} from '../controllers/menuController.js';
 import { replyToReview } from '../controllers/reviewController.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -194,12 +211,11 @@ describe('Fix 1: Server-side order pricing calculation', () => {
   it('ignores tampered client prices, tax, deliveryFee, discount, and totalAmount', async () => {
     const { rest1, dish1, customerA, coupon } = fixtures;
 
-    // Expected server math:
+    // Expected server math (Zero Hidden Charges Policy):
     // dish1 effective price = 250 + Extra Cheese 50 = 300, qty 2 => subtotal = 600
-    // deliveryFee = rest1.deliveryFee = 40
-    // tax = Math.round(600 * 0.05) = 30
+    // deliveryFee = 0, tax = 0 (zero hidden/extra charges)
     // coupon SAVE20 = 20% of 600 = 120, capped at maxDiscount = 100
-    // total = 600 + 40 + 30 - 100 = 570
+    // total = 600 - 100 = 500
     const { statusCode, body } = await callController(createOrder, {
       user: customerA,
       body: {
@@ -227,10 +243,10 @@ describe('Fix 1: Server-side order pricing calculation', () => {
 
     assert.equal(statusCode, 201);
     assert.equal(body.order.subtotal, 600);
-    assert.equal(body.order.deliveryFee, 40);
-    assert.equal(body.order.tax, 30);
+    assert.equal(body.order.deliveryFee, 0);
+    assert.equal(body.order.tax, 0);
     assert.equal(body.order.discount, 100);
-    assert.equal(body.order.totalAmount, 570);
+    assert.equal(body.order.totalAmount, 500);
     assert.equal(body.order.items[0].name, 'Margherita Pizza');
     assert.equal(body.order.items[0].price, 300);
     assert.equal(body.order.items[0].selectedAddOns[0].price, 50);
@@ -252,8 +268,8 @@ describe('Fix 1: Server-side order pricing calculation', () => {
     assert.equal(statusCode, 201);
     assert.equal(body.order.subtotal, 250);
     assert.equal(body.order.deliveryFee, 0);
-    assert.equal(body.order.tax, 13);
-    assert.equal(body.order.totalAmount, 263);
+    assert.equal(body.order.tax, 0);
+    assert.equal(body.order.totalAmount, 250);
   });
 
   it('rejects items from another restaurant and unavailable items', async () => {
@@ -305,7 +321,7 @@ describe('Fix 2: Online/UPI payment status stays pending until verified', () => 
   it('deducts server-calculated total from WALLET and rejects tampered low balance bypass', async () => {
     const { rest1, dish1, customerA, customerB } = fixtures;
 
-    // Server total for 1x dish1 (250) + delivery (40) + tax (13) = 303
+    // Server total for 1x dish1 (250) with Zero Hidden Charges = 250
     const okRes = await callController(createOrder, {
       user: customerA,
       body: {
@@ -319,7 +335,7 @@ describe('Fix 2: Online/UPI payment status stays pending until verified', () => 
     assert.equal(okRes.statusCode, 201);
     assert.equal(okRes.body.order.paymentStatus, 'paid');
     const updatedA = await User.findById(customerA._id);
-    assert.equal(updatedA.walletBalance, 1000 - 303);
+    assert.equal(updatedA.walletBalance, 1000 - 250);
 
     // customerB only has 100, cannot bypass by sending totalAmount: 1
     const failRes = await callController(createOrder, {
@@ -601,5 +617,360 @@ describe('Fix 6: CheckoutPage catch block shows real error instead of fake succe
     assert.doesNotMatch(catchBody, /clearCart\s*\(/);
     assert.doesNotMatch(catchBody, /navigate\s*\(/);
     assert.match(catchBody, /showToast\s*\([\s\S]*'error'\s*\)/);
+  });
+});
+
+describe('Phase 3: Production Security Hardening', () => {
+  it('strips NoSQL operators ($) and dotted keys from body and query', () => {
+    const req = {
+      body: { email: { $ne: '' }, 'nested.key': 'x', safe: 'ok' },
+      query: { $where: '1==1', page: '1' },
+      params: { id: '123' }
+    };
+    let nextCalled = false;
+    sanitizeInput(req, {}, () => { nextCalled = true; });
+    assert.equal(nextCalled, true);
+    assert.deepEqual(req.body, { email: {}, safe: 'ok' });
+    assert.equal('$ne' in req.body.email, false);
+    assert.deepEqual(req.query, { page: '1' });
+  });
+
+  it('enforces rate limiting with 429 and Retry-After header', () => {
+    const limiter = createRateLimiter({ windowMs: 60000, max: 2, keyPrefix: 'test-rl' });
+    const makeRes = () => {
+      const headers = {};
+      return {
+        statusCode: 200,
+        body: null,
+        headers,
+        setHeader(k, v) { headers[k] = v; },
+        status(c) { this.statusCode = c; return this; },
+        json(b) { this.body = b; return this; }
+      };
+    };
+
+    const req = { ip: '10.0.0.1' };
+    let nextCount = 0;
+    limiter(req, makeRes(), () => { nextCount += 1; });
+    limiter(req, makeRes(), () => { nextCount += 1; });
+    const thirdRes = makeRes();
+    limiter(req, thirdRes, () => { nextCount += 1; });
+
+    assert.equal(nextCount, 2);
+    assert.equal(thirdRes.statusCode, 429);
+    assert.ok(thirdRes.headers['Retry-After']);
+  });
+
+  it('sets HTTP security headers and HSTS in production', () => {
+    const savedEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const headers = {};
+      const res = { setHeader: (k, v) => { headers[k] = v; } };
+      let nextCalled = false;
+      securityHeaders({}, res, () => { nextCalled = true; });
+      assert.equal(nextCalled, true);
+      assert.equal(headers['X-Content-Type-Options'], 'nosniff');
+      assert.equal(headers['X-Frame-Options'], 'DENY');
+      assert.ok(headers['Strict-Transport-Security']);
+    } finally {
+      process.env.NODE_ENV = savedEnv;
+    }
+  });
+
+  it('masks internal 500 error messages when NODE_ENV is production', () => {
+    const savedEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      let statusCode = 200;
+      let payload = null;
+      const res = {
+        status(c) { statusCode = c; return this; },
+        json(b) { payload = b; return this; }
+      };
+      errorHandler(new Error('mongodb://secret-uri leaked'), {}, res, () => {});
+      assert.equal(statusCode, 500);
+      assert.equal(payload.message, 'Internal server error. Please try again later.');
+    } finally {
+      process.env.NODE_ENV = savedEnv;
+    }
+  });
+
+  it('validates image magic bytes and deletes spoofed uploads', async () => {
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    assert.equal(hasValidImageMagicBytes(pngBytes), true);
+    assert.equal(hasValidImageMagicBytes(Buffer.from('<script>alert(1)</script>')), false);
+
+    const tmpFile = path.join(backendRoot, 'uploads', `spoof-test-${Date.now()}.png`);
+    fs.mkdirSync(path.dirname(tmpFile), { recursive: true });
+    fs.writeFileSync(tmpFile, '<script>alert(1)</script>');
+
+    let statusCode = 200;
+    let body = null;
+    const res = {
+      status(c) { statusCode = c; return this; },
+      json(b) { body = b; return this; }
+    };
+    await validateUploadedImage({ file: { path: tmpFile } }, res, () => {});
+    assert.equal(statusCode, 400);
+    assert.equal(body.success, false);
+    assert.equal(fs.existsSync(tmpFile), false);
+  });
+
+  it('prevents admin role escalation during public registration', async () => {
+    const res = await callController(register, {
+      body: {
+        name: 'Sneaky User',
+        email: 'sneaky@test.com',
+        password: 'password123',
+        role: 'admin'
+      }
+    });
+    assert.equal(res.statusCode, 201);
+    assert.equal(res.body.user.role, 'customer');
+  });
+});
+
+describe('Phase 4: GPS & Nearby Vendor Discovery (No Paid APIs)', () => {
+  it('validates coordinates, calculates accurate Haversine distances, and formats m/km', () => {
+    assert.equal(isValidCoordinates(26.8548, 81.0017), true);
+    assert.equal(isValidCoordinates(0, 0), false);
+    assert.equal(isValidCoordinates(95, 81), false);
+    assert.equal(isValidCoordinates('abc', 81), false);
+
+    // ~1.11 km per 0.01 deg latitude
+    const dist = calculateHaversineKm(26.85, 81.0, 26.86, 81.0);
+    assert.ok(dist > 1.0 && dist < 1.25, `Expected ~1.11 km, got ${dist}`);
+    assert.equal(formatDistance(0.5), '500 m');
+    assert.equal(formatDistance(1.24), '1.2 km');
+
+    const box = getBoundingBox(26.85, 81.0, 5);
+    assert.ok(box.minLat < 26.85 && box.maxLat > 26.85);
+    assert.ok(box.minLng < 81.0 && box.maxLng > 81.0);
+  });
+
+  it('returns nearby open vendors sorted nearest-first and excludes closed/invalid-coord stalls', async () => {
+    const owner = fixtures.vendor1;
+    // User at (26.8500, 81.0000)
+    const nearOpen = await Restaurant.create({
+      ownerId: owner._id,
+      name: 'Near Open Stall',
+      isApproved: true,
+      isOpen: true,
+      latitude: 26.8545, // ~500m north
+      longitude: 81.0
+    });
+    const farOpen = await Restaurant.create({
+      ownerId: owner._id,
+      name: 'Far Open Stall',
+      isApproved: true,
+      isOpen: true,
+      latitude: 26.8635, // ~1.5km north
+      longitude: 81.0
+    });
+    await Restaurant.create({
+      ownerId: owner._id,
+      name: 'Closed Nearby Stall',
+      isApproved: true,
+      isOpen: false,
+      latitude: 26.851,
+      longitude: 81.0
+    });
+    await Restaurant.create({
+      ownerId: owner._id,
+      name: 'No Coords Stall',
+      isApproved: true,
+      isOpen: true
+    });
+    await Restaurant.create({
+      ownerId: owner._id,
+      name: 'Out Of Radius Stall',
+      isApproved: true,
+      isOpen: true,
+      latitude: 27.2, // ~39 km away
+      longitude: 81.0
+    });
+
+    const res = await callController(getAllRestaurants, {
+      query: { lat: '26.8500', lng: '81.0000', radiusKm: '10' }
+    });
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.geoFiltered, true);
+    assert.equal(res.body.distanceType, 'geographical');
+    assert.equal(res.body.data.length, 2);
+    assert.equal(res.body.data[0]._id.toString(), nearOpen._id.toString());
+    assert.equal(res.body.data[1]._id.toString(), farOpen._id.toString());
+    assert.ok(res.body.data[0].distanceKm < res.body.data[1].distanceKm);
+    assert.match(res.body.data[0].distanceLabel, /m$/);
+    assert.match(res.body.data[1].distanceLabel, /km$/);
+
+    const detailRes = await callController(getRestaurantById, {
+      params: { id: nearOpen._id.toString() },
+      query: { lat: '26.8500', lng: '81.0000' }
+    });
+    assert.equal(detailRes.statusCode, 200);
+    assert.equal(detailRes.body.restaurant.distanceType, 'geographical');
+    assert.ok(detailRes.body.restaurant.distanceKm > 0.4 && detailRes.body.restaurant.distanceKm < 0.6);
+  });
+});
+
+describe('Phase 5: Vendor Management & Real-Time Availability', () => {
+  it('excludes closed-stall and unavailable items from customer menu queries', async () => {
+    const openMenuRes = await callController(getAllMenuItems, { query: {} });
+    assert.equal(openMenuRes.statusCode, 200);
+    assert.ok(openMenuRes.body.items.some((i) => i._id.toString() === fixtures.dish1._id.toString()));
+    assert.equal(
+      openMenuRes.body.items.some((i) => i._id.toString() === fixtures.unavailableDish._id.toString()),
+      false
+    );
+
+    // Close rest1 and verify its items are immediately excluded
+    await Restaurant.findByIdAndUpdate(fixtures.rest1._id, { isOpen: false });
+    const afterCloseRes = await callController(getAllMenuItems, { query: {} });
+    assert.equal(
+      afterCloseRes.body.items.some((i) => i._id.toString() === fixtures.dish1._id.toString()),
+      false
+    );
+
+    const byRestRes = await callController(getMenuByRestaurant, {
+      params: { restaurantId: fixtures.rest1._id.toString() },
+      query: {}
+    });
+    assert.equal(byRestRes.body.items.length, 0);
+
+    const restDetailRes = await callController(getRestaurantById, {
+      params: { id: fixtures.rest1._id.toString() },
+      query: {}
+    });
+    assert.equal(restDetailRes.body.menuItems.length, 0);
+  });
+
+  it('prevents mass-assignment tampering on updateMenuItem and saves portionSize', async () => {
+    const res = await callController(updateMenuItem, {
+      user: fixtures.vendor1,
+      params: { id: fixtures.dish1._id.toString() },
+      body: {
+        portionSize: '12 Pieces',
+        restaurantId: fixtures.rest2._id.toString(),
+        homePriority: 9999,
+        rating: 5.0
+      }
+    });
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.item.portionSize, '12 Pieces');
+    assert.equal(res.body.item.restaurantId.toString(), fixtures.rest1._id.toString());
+    assert.notEqual(res.body.item.homePriority, 9999);
+
+    // Vendor2 cannot edit Vendor1's item
+    const crossVendorRes = await callController(updateMenuItem, {
+      user: fixtures.vendor2,
+      params: { id: fixtures.dish1._id.toString() },
+      body: { price: 1 }
+    });
+    assert.equal(crossVendorRes.statusCode, 403);
+  });
+});
+
+describe('Phase 6 & 7: Zero Hidden Charges & Closed-Stall Order Guard', () => {
+  it('blocks orders when the stall is closed', async () => {
+    await Restaurant.findByIdAndUpdate(fixtures.rest1._id, { isOpen: false });
+    const closedRes = await callController(createOrder, {
+      user: fixtures.customerA,
+      body: {
+        restaurantId: fixtures.rest1._id,
+        items: [{ menuItemId: fixtures.dish1._id, quantity: 1 }],
+        deliveryAddress: { street: '123 Main', city: 'Lucknow', zipCode: '226010', phone: '9999999999' },
+        paymentMethod: 'COD'
+      }
+    });
+    assert.equal(closedRes.statusCode, 400);
+    assert.match(closedRes.body.message, /closed/i);
+  });
+});
+
+describe('Phase 8: Secure Order Management (Idempotency & Ready Lifecycle)', () => {
+  it('prevents duplicate order submission and double wallet debit via idempotencyKey', async () => {
+    const key = `idem-test-${Date.now()}`;
+    const payload = {
+      restaurantId: fixtures.rest1._id,
+      items: [{ menuItemId: fixtures.dish1._id, quantity: 1 }],
+      deliveryAddress: { street: '123 Main', city: 'Lucknow', zipCode: '226010', phone: '9999999999' },
+      paymentMethod: 'WALLET',
+      idempotencyKey: key
+    };
+
+    const first = await callController(createOrder, { user: fixtures.customerA, body: payload });
+    assert.equal(first.statusCode, 201);
+
+    const second = await callController(createOrder, { user: fixtures.customerA, body: payload });
+    assert.equal(second.statusCode, 200);
+    assert.equal(second.body.idempotent, true);
+    assert.equal(second.body.order._id.toString(), first.body.order._id.toString());
+
+    const updatedUser = await User.findById(fixtures.customerA._id);
+    assert.equal(updatedUser.walletBalance, 1000 - 250);
+  });
+
+  it('supports placed -> confirmed -> preparing -> ready -> delivered lifecycle', async () => {
+    const created = await callController(createOrder, {
+      user: fixtures.customerA,
+      body: {
+        restaurantId: fixtures.rest1._id,
+        items: [{ menuItemId: fixtures.dish1._id, quantity: 1 }],
+        deliveryAddress: { street: 'Pickup', city: 'Lucknow', zipCode: '226010', phone: '9999999999' },
+        paymentMethod: 'COD'
+      }
+    });
+    const orderId = created.body.order._id.toString();
+
+    for (const nextStatus of ['confirmed', 'preparing', 'ready', 'delivered']) {
+      const stepRes = await callController(updateOrderStatus, {
+        user: fixtures.vendor1,
+        params: { id: orderId },
+        body: { status: nextStatus }
+      });
+      assert.equal(stepRes.statusCode, 200);
+      assert.equal(stepRes.body.order.orderStatus, nextStatus);
+    }
+  });
+});
+
+describe('Final Gap Fixes: Wallet Topup Lock & Reset Password', () => {
+  it('blocks non-admin self-service wallet topup with 403', async () => {
+    const res = await callController(topupWallet, {
+      user: fixtures.customerA,
+      body: { amount: 5000 }
+    });
+    assert.equal(res.statusCode, 403);
+    const unchanged = await User.findById(fixtures.customerA._id);
+    assert.equal(unchanged.walletBalance, 1000);
+  });
+
+  it('resets password with valid token and rejects invalid/expired token', async () => {
+    const rawToken = 'valid-reset-token-123';
+    const hashed = crypto.createHash('sha256').update(rawToken).digest('hex');
+    await User.findByIdAndUpdate(fixtures.customerA._id, {
+      resetPasswordToken: hashed,
+      resetPasswordExpire: Date.now() + 10 * 60 * 1000
+    });
+
+    const badRes = await callController(resetPassword, {
+      params: { token: 'wrong-token' },
+      body: { password: 'newpassword123' }
+    });
+    assert.equal(badRes.statusCode, 400);
+
+    const okRes = await callController(resetPassword, {
+      params: { token: rawToken },
+      body: { password: 'newpassword123' }
+    });
+    assert.equal(okRes.statusCode, 200);
+    assert.ok(okRes.body.token);
+
+    const updated = await User.findById(fixtures.customerA._id).select('+password');
+    assert.equal(await updated.comparePassword('newpassword123'), true);
+    assert.equal(updated.resetPasswordToken, undefined);
   });
 });

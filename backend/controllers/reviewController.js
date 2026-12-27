@@ -93,3 +93,22 @@ export const replyToReview = async (req, res, next) => {
     next(err);
   }
 };
+
+// @desc    Admin: Get all reviews across platform
+// @route   GET /api/reviews/admin/all
+// @access  Private (Admin)
+export const getAllReviewsAdmin = async (req, res, next) => {
+  try {
+    const reviews = await Review.find()
+      .populate('restaurantId', 'name')
+      .sort({ createdAt: -1 });
+
+    res.status(200).json({
+      success: true,
+      count: reviews.length,
+      reviews
+    });
+  } catch (err) {
+    next(err);
+  }
+};

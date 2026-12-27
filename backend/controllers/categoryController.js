@@ -63,6 +63,30 @@ export const updateCategory = async (req, res, next) => {
   }
 };
 
+// @desc    Admin: Bulk reorder categories (Drag & Drop)
+// @route   PUT /api/categories/reorder
+// @access  Private (Admin only)
+export const reorderCategories = async (req, res, next) => {
+  try {
+    const { orderedIds } = req.body;
+    if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'orderedIds array is required' });
+    }
+
+    const ops = orderedIds.map((id, idx) => ({
+      updateOne: {
+        filter: { _id: id },
+        update: { $set: { displayOrder: idx + 1 } }
+      }
+    }));
+
+    await Category.bulkWrite(ops);
+    res.status(200).json({ success: true, message: 'Category order saved!' });
+  } catch (err) {
+    next(err);
+  }
+};
+
 // @desc    Delete category
 // @route   DELETE /api/categories/:id
 // @access  Private (Admin only)

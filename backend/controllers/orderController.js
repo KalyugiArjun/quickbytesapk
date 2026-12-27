@@ -5,12 +5,16 @@ import User from '../models/User.js';
 import Notification from '../models/Notification.js';
 import Coupon from '../models/Coupon.js';
 import { sendEmail } from '../utils/emailService.js';
+import jwt from 'jsonwebtoken';
+import { registerSseClient, pushOrderEventToUser } from '../utils/realtimeHub.js';
+import { runInTransaction } from '../utils/dbTransaction.js';
 
 // Allowed order status state machine transitions
 export const ALLOWED_STATUS_TRANSITIONS = {
   placed: ['confirmed', 'cancelled'],
   confirmed: ['preparing', 'cancelled'],
-  preparing: ['out_for_delivery', 'cancelled'],
+  preparing: ['ready', 'out_for_delivery', 'cancelled'],
+  ready: ['out_for_delivery', 'delivered'],
   out_for_delivery: ['delivered'],
   delivered: [],
   cancelled: []
@@ -34,8 +38,30 @@ export const createOrder = async (req, res, next) => {
       deliveryType,
       deliveryAddress,
       paymentMethod,
-      orderNotes
+      orderNotes,
+      idempotencyKey
     } = req.body;
+
+    const rawIdempotencyKey = idempotencyKey || req.headers?.['idempotency-key'];
+    const cleanIdempotencyKey =
+      typeof rawIdempotencyKey === 'string' && rawIdempotencyKey.trim()
+        ? rawIdempotencyKey.trim().slice(0, 128)
+        : undefined;
+
+    if (cleanIdempotencyKey) {
+      const existingOrder = await Order.findOne({
+        customerId: req.user.id,
+        idempotencyKey: cleanIdempotencyKey
+      });
+      if (existingOrder) {
+        return res.status(200).json({
+          success: true,
+          idempotent: true,
+          message: 'Order already placed.',
+          order: existingOrder
+        });
+      }
+    }
 
     if (!restaurantId) {
       return res.status(400).json({ success: false, message: 'Restaurant ID is required' });
@@ -51,6 +77,12 @@ export const createOrder = async (req, res, next) => {
     const restaurant = await Restaurant.findById(restaurantId);
     if (!restaurant) {
       return res.status(404).json({ success: false, message: 'Restaurant not found' });
+    }
+    if (!restaurant.isApproved || !restaurant.isOpen) {
+      return res.status(400).json({
+        success: false,
+        message: `"${restaurant.name}" is currently closed and not accepting orders`
+      });
     }
 
     // Recompute every line item price & subtotal strictly from MongoDB
@@ -128,10 +160,9 @@ export const createOrder = async (req, res, next) => {
 
     serverSubtotal = Number(serverSubtotal.toFixed(2));
 
-    // Delivery fee & tax calculated strictly on server
-    const isPickup = deliveryType === 'pickup';
-    const serverDeliveryFee = isPickup ? 0 : Number(restaurant.deliveryFee ?? 35);
-    const serverTax = Math.round(serverSubtotal * 0.05); // 5% GST
+    // ZERO HIDDEN CHARGES POLICY: no delivery, packaging, platform, or surprise tax fees
+    const serverDeliveryFee = 0;
+    const serverTax = 0;
 
     // Validate coupon & calculate discount strictly from DB
     let serverDiscount = 0;
@@ -175,62 +206,112 @@ export const createOrder = async (req, res, next) => {
       Math.max(0, serverSubtotal + serverDeliveryFee + serverTax - serverDiscount).toFixed(2)
     );
 
-    // Check & atomically deduct wallet balance if paymentMethod is WALLET
-    if (safePaymentMethod === 'WALLET') {
-      const updatedCustomer = await User.findOneAndUpdate(
-        { _id: req.user.id, walletBalance: { $gte: serverTotalAmount } },
-        { $inc: { walletBalance: -serverTotalAmount } },
-        { new: true }
-      );
-      if (!updatedCustomer) {
-        const customer = await User.findById(req.user.id);
-        return res.status(400).json({
-          success: false,
-          message: `Insufficient QuickBite wallet balance (₹${(customer?.walletBalance || 0).toFixed(2)}). Please choose another payment method or top up.`
-        });
-      }
-    }
-
-    // Increment coupon usedCount only after all validations & wallet check succeed
-    if (verifiedCoupon) {
-      await Coupon.findOneAndUpdate(
-        { code: verifiedCoupon.code },
-        { $inc: { usedCount: 1 } }
-      );
-    }
-
     const orderNumber = generateOrderNumber();
     const estDelivery = new Date(Date.now() + (restaurant.deliveryTimeMinutes || 30) * 60 * 1000);
 
     // Online / UPI / COD remain 'pending' until payment is actually verified.
-    // Only WALLET is marked 'paid' because server verified & deducted balance atomically above.
+    // Only WALLET is marked 'paid' because server verified & deducted balance atomically inside transaction.
     const paymentStatus = safePaymentMethod === 'WALLET' ? 'paid' : 'pending';
 
-    const order = await Order.create({
-      orderNumber,
-      customerId: req.user.id,
-      restaurantId: restaurant._id,
-      items: verifiedItems,
-      subtotal: serverSubtotal,
-      deliveryFee: serverDeliveryFee,
-      tax: serverTax,
-      discount: serverDiscount,
-      totalAmount: serverTotalAmount,
-      appliedCoupon: verifiedCoupon || undefined,
-      deliveryAddress,
-      paymentMethod: safePaymentMethod,
-      paymentStatus,
-      orderStatus: 'placed',
-      orderNotes: orderNotes || '',
-      estimatedDeliveryTime: estDelivery,
-      statusHistory: [
-        {
-          status: 'placed',
-          timestamp: new Date(),
-          comment: 'Order received by QuickBite platform'
+    let order;
+    try {
+      order = await runInTransaction(async (session) => {
+        const sessionOpts = session ? { session } : {};
+
+        if (safePaymentMethod === 'WALLET') {
+          const updatedCustomer = await User.findOneAndUpdate(
+            { _id: req.user.id, walletBalance: { $gte: serverTotalAmount } },
+            {
+              $inc: { walletBalance: -serverTotalAmount },
+              $push: {
+                walletTransactions: {
+                  $each: [
+                    {
+                      type: 'debit',
+                      amount: serverTotalAmount,
+                      note: `Order at ${restaurant.name}`,
+                      createdAt: new Date()
+                    }
+                  ],
+                  $position: 0,
+                  $slice: 30
+                }
+              }
+            },
+            { new: true, ...sessionOpts }
+          );
+          if (!updatedCustomer) {
+            const customer = await User.findById(req.user.id);
+            const walletErr = new Error(
+              `Insufficient QuickBite wallet balance (₹${(customer?.walletBalance || 0).toFixed(2)}). Please choose another payment method or top up.`
+            );
+            walletErr.statusCode = 400;
+            throw walletErr;
+          }
         }
-      ]
-    });
+
+        if (verifiedCoupon) {
+          await Coupon.findOneAndUpdate(
+            { code: verifiedCoupon.code },
+            { $inc: { usedCount: 1 } },
+            sessionOpts
+          );
+        }
+
+        const [createdOrder] = await Order.create(
+          [
+            {
+              orderNumber,
+              customerId: req.user.id,
+              restaurantId: restaurant._id,
+              idempotencyKey: cleanIdempotencyKey,
+              items: verifiedItems,
+              subtotal: serverSubtotal,
+              deliveryFee: serverDeliveryFee,
+              tax: serverTax,
+              discount: serverDiscount,
+              totalAmount: serverTotalAmount,
+              appliedCoupon: verifiedCoupon || undefined,
+              deliveryAddress,
+              paymentMethod: safePaymentMethod,
+              paymentStatus,
+              orderStatus: 'placed',
+              orderNotes: orderNotes || '',
+              estimatedDeliveryTime: estDelivery,
+              statusHistory: [
+                {
+                  status: 'placed',
+                  timestamp: new Date(),
+                  comment: 'Order received by QuickBite platform'
+                }
+              ]
+            }
+          ],
+          sessionOpts
+        );
+
+        return createdOrder;
+      });
+    } catch (txErr) {
+      if (txErr.statusCode === 400) {
+        return res.status(400).json({ success: false, message: txErr.message });
+      }
+      if (txErr.code === 11000 && cleanIdempotencyKey) {
+        const dupOrder = await Order.findOne({
+          customerId: req.user.id,
+          idempotencyKey: cleanIdempotencyKey
+        });
+        if (dupOrder) {
+          return res.status(200).json({
+            success: true,
+            idempotent: true,
+            message: 'Order already placed.',
+            order: dupOrder
+          });
+        }
+      }
+      throw txErr;
+    }
 
     // Notify customer
     await Notification.create({
@@ -248,6 +329,19 @@ export const createOrder = async (req, res, next) => {
       message: `New Order #${orderNumber} for ₹${serverTotalAmount.toFixed(2)} is waiting for confirmation.`,
       type: 'order',
       link: `/vendor/orders`
+    });
+
+    // Real-time SSE push to Vendor & Customer
+    const hydratedNewOrder = await Order.findById(order._id)
+      .populate('customerId', 'name email phone')
+      .populate('restaurantId', 'name logo phone address');
+
+    pushOrderEventToUser(restaurant.ownerId, 'order:new', {
+      order: hydratedNewOrder || order,
+      restaurantName: restaurant.name
+    });
+    pushOrderEventToUser(req.user.id, 'order:updated', {
+      order: hydratedNewOrder || order
     });
 
     // Send confirmation email
@@ -378,6 +472,27 @@ export const updateOrderStatus = async (req, res, next) => {
     if (status === 'delivered' && order.paymentMethod === 'COD') {
       order.paymentStatus = 'paid';
     }
+    // Refund customer wallet immediately if Vendor/Admin cancels/rejects a WALLET-paid order
+    if (status === 'cancelled' && order.paymentMethod === 'WALLET' && order.paymentStatus === 'paid') {
+      await User.findByIdAndUpdate(order.customerId, {
+        $inc: { walletBalance: order.totalAmount },
+        $push: {
+          walletTransactions: {
+            $each: [
+              {
+                type: 'credit',
+                amount: order.totalAmount,
+                note: `Refund for rejected/cancelled order #${order.orderNumber}`,
+                createdAt: new Date()
+              }
+            ],
+            $position: 0,
+            $slice: 30
+          }
+        }
+      });
+      order.paymentStatus = 'refunded';
+    }
     if (driverInfo) {
       order.driverInfo = driverInfo;
     }
@@ -399,6 +514,24 @@ export const updateOrderStatus = async (req, res, next) => {
       type: 'order',
       link: `/orders/${order._id}`
     });
+
+    // Real-time SSE push to Customer & Vendor
+    const populatedUpdatedOrder = await Order.findById(order._id)
+      .populate('customerId', 'name email phone')
+      .populate('restaurantId', 'name logo phone address ownerId');
+
+    const restaurantOwnerId = populatedUpdatedOrder?.restaurantId?.ownerId;
+    pushOrderEventToUser(order.customerId, 'order:updated', {
+      order: populatedUpdatedOrder || order,
+      status,
+      comment: comment || ''
+    });
+    if (restaurantOwnerId) {
+      pushOrderEventToUser(restaurantOwnerId, 'order:updated', {
+        order: populatedUpdatedOrder || order,
+        status
+      });
+    }
 
     res.status(200).json({
       success: true,
@@ -507,12 +640,41 @@ export const cancelOrder = async (req, res, next) => {
     // Refund wallet only if actually paid via wallet
     if (order.paymentMethod === 'WALLET' && order.paymentStatus === 'paid') {
       await User.findByIdAndUpdate(order.customerId, {
-        $inc: { walletBalance: order.totalAmount }
+        $inc: { walletBalance: order.totalAmount },
+        $push: {
+          walletTransactions: {
+            $each: [
+              {
+                type: 'credit',
+                amount: order.totalAmount,
+                note: `Refund for cancelled order #${order.orderNumber}`,
+                createdAt: new Date()
+              }
+            ],
+            $position: 0,
+            $slice: 30
+          }
+        }
       });
       order.paymentStatus = 'refunded';
     }
 
     await order.save();
+
+    const populatedCancelled = await Order.findById(order._id)
+      .populate('customerId', 'name email phone')
+      .populate('restaurantId', 'name logo phone address ownerId');
+    const restOwner = populatedCancelled?.restaurantId?.ownerId;
+    pushOrderEventToUser(order.customerId, 'order:updated', {
+      order: populatedCancelled || order,
+      status: 'cancelled'
+    });
+    if (restOwner) {
+      pushOrderEventToUser(restOwner, 'order:updated', {
+        order: populatedCancelled || order,
+        status: 'cancelled'
+      });
+    }
 
     res.status(200).json({
       success: true,
@@ -521,5 +683,40 @@ export const cancelOrder = async (req, res, next) => {
     });
   } catch (err) {
     next(err);
+  }
+};
+
+// @desc    Live SSE stream for incoming vendor orders & live customer updates
+// @route   GET /api/orders/stream?token=...
+// @access  Private (Customer, Vendor, Admin)
+export const streamOrderEvents = async (req, res) => {
+  try {
+    let token = req.query?.token;
+    if (!token && req.headers.authorization?.startsWith('Bearer')) {
+      token = req.headers.authorization.split(' ')[1];
+    }
+
+    if (!token || !process.env.JWT_SECRET) {
+      return res.status(401).json({ success: false, message: 'Unauthorized SSE stream' });
+    }
+
+    const decoded = jwt.verify(String(token), process.env.JWT_SECRET);
+    const user = await User.findById(decoded.id);
+    if (!user || user.status === 'blocked') {
+      return res.status(401).json({ success: false, message: 'Invalid stream user' });
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    if (typeof res.flushHeaders === 'function') {
+      res.flushHeaders();
+    }
+
+    res.write(`event: connected\ndata: ${JSON.stringify({ userId: user._id, role: user.role })}\n\n`);
+    registerSseClient(user._id, res);
+  } catch {
+    res.status(401).json({ success: false, message: 'Stream token expired or invalid' });
   }
 };

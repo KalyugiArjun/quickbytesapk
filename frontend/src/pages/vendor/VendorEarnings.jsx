@@ -1,162 +1,245 @@
-import React, { useState } from 'react';
-import { DollarSign, Wallet, ArrowDownRight, Clock, CheckCircle2 } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ChevronLeft, Wallet, Sparkles, CheckCircle2 } from 'lucide-react';
+import api from '../../services/api';
 import Button from '../../components/common/Button';
 import Badge from '../../components/common/Badge';
 import Modal from '../../components/common/Modal';
+import { Skeleton } from '../../components/common/Skeleton';
 import { useToast } from '../../context/ToastContext';
 
 const VendorEarnings = () => {
   const { showToast } = useToast();
+  const navigate = useNavigate();
+
+  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState({
+    totalRevenue: 0,
+    commissionRate: 10,
+    commissionPaid: 0,
+    netEarnings: 0,
+    withdrawnAmount: 0,
+    availableBalance: 0
+  });
+  const [payouts, setPayouts] = useState([]);
   const [isPayoutModalOpen, setIsPayoutModalOpen] = useState(false);
-  const [payoutAmount, setPayoutAmount] = useState('15000');
+  const [payoutAmount, setPayoutAmount] = useState('');
+  const [accountLabel, setAccountLabel] = useState('UPI / Bank Account');
   const [requesting, setRequesting] = useState(false);
 
-  const earningsSummary = {
-    totalRevenue: 142500,
-    withdrawn: 118000,
-    availableBalance: 24500,
-    platformCommissionPaid: 14250
+  const loadEarnings = async () => {
+    try {
+      const [res, resRest] = await Promise.all([
+        api.get('/analytics/vendor'),
+        api.get('/restaurants/vendor/me')
+      ]);
+      if (res.data?.success) {
+        const s = res.data.stats || {};
+        setStats(s);
+        setPayouts(res.data.payouts || []);
+        setPayoutAmount(String(Math.floor(s.availableBalance || 0) || ''));
+      }
+      if (resRest.data?.success && resRest.data.restaurant?.upiId) {
+        setAccountLabel(resRest.data.restaurant.upiId);
+      }
+    } catch (err) {
+      console.error('Failed to load vendor earnings:', err);
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const payoutHistory = [
-    { id: 'PAY-401', date: '2026-11-20', amount: 35000, status: 'Settled', account: 'HDFC Bank •••• 4492' },
-    { id: 'PAY-398', date: '2026-11-13', amount: 42000, status: 'Settled', account: 'HDFC Bank •••• 4492' },
-    { id: 'PAY-392', date: '2026-11-06', amount: 41000, status: 'Settled', account: 'HDFC Bank •••• 4492' }
-  ];
+  useEffect(() => {
+    loadEarnings();
+  }, []);
 
-  const handleRequestPayout = (e) => {
+  const handleRequestPayout = async (e) => {
     e.preventDefault();
+    const amt = Number(payoutAmount);
+    if (!amt || amt <= 0) {
+      showToast('Enter a valid withdrawal amount', 'warning');
+      return;
+    }
     setRequesting(true);
-    setTimeout(() => {
+    try {
+      const res = await api.post('/restaurants/vendor/payout', {
+        amount: amt,
+        accountLabel
+      });
+      if (res.data?.success) {
+        showToast(res.data.message || 'Payout processed!', 'success');
+        setIsPayoutModalOpen(false);
+        loadEarnings();
+      }
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Payout failed', 'error');
+    } finally {
       setRequesting(false);
-      setIsPayoutModalOpen(false);
-      showToast(`Payout request of ₹${payoutAmount} submitted to QuickBite finance!`, 'success');
-    }, 1000);
+    }
   };
+
+  const formatCur = (val) => `₹${Math.round(Number(val || 0)).toLocaleString('en-IN')}`;
 
   return (
-    <div style={{ padding: '30px', maxWidth: '1100px' }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '16px', marginBottom: '24px' }}>
-        <div>
-          <h1 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 6px 0' }}>
-            Merchant Earnings & Settlements
-          </h1>
-          <p style={{ color: '#A3A3A3', fontSize: '14px', margin: 0 }}>
-            Audit your gross kitchen earnings, platform commission deductions, and request payouts.
-          </p>
-        </div>
-
-        <Button variant="primary" icon={Wallet} onClick={() => setIsPayoutModalOpen(true)}>
-          Request Early Payout
+    <div className="zsubpage zsub-fade-enter zvendor-page">
+      <div className="zprof-mobile-bar">
+        <button
+          type="button"
+          className="zprof-back-btn"
+          onClick={() => navigate('/vendor/dashboard')}
+          aria-label="Back"
+        >
+          <ChevronLeft size={20} />
+        </button>
+        <h1 className="zprof-mobile-title">
+          Merchant <span className="zprof-title-accent">Earnings</span>
+        </h1>
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={() => setIsPayoutModalOpen(true)}
+          disabled={(stats.availableBalance || 0) <= 0}
+        >
+          Withdraw
         </Button>
       </div>
 
-      {/* KPI Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '30px' }}>
-        <div style={{ backgroundColor: '#1C1C1C', border: '1px solid #333333', borderRadius: '12px', padding: '20px' }}>
-          <div style={{ fontSize: '12px', color: '#A3A3A3', marginBottom: '4px' }}>Available Balance</div>
-          <div style={{ fontSize: '26px', fontWeight: 900, color: '#22C55E' }}>
-            ₹{earningsSummary.availableBalance.toLocaleString()}
-          </div>
-          <span style={{ fontSize: '11px', color: '#22C55E' }}>Ready to disburse</span>
-        </div>
-
-        <div style={{ backgroundColor: '#1C1C1C', border: '1px solid #333333', borderRadius: '12px', padding: '20px' }}>
-          <div style={{ fontSize: '12px', color: '#A3A3A3', marginBottom: '4px' }}>Total Gross Sales</div>
-          <div style={{ fontSize: '26px', fontWeight: 900, color: '#FFFFFF' }}>
-            ₹{earningsSummary.totalRevenue.toLocaleString()}
-          </div>
-          <span style={{ fontSize: '11px', color: '#FF7900' }}>All-time orders volume</span>
-        </div>
-
-        <div style={{ backgroundColor: '#1C1C1C', border: '1px solid #333333', borderRadius: '12px', padding: '20px' }}>
-          <div style={{ fontSize: '12px', color: '#A3A3A3', marginBottom: '4px' }}>Total Settled to Bank</div>
-          <div style={{ fontSize: '26px', fontWeight: 900, color: '#FFFFFF' }}>
-            ₹{earningsSummary.withdrawn.toLocaleString()}
-          </div>
-          <span style={{ fontSize: '11px', color: '#A3A3A3' }}>Disbursed via NEFT/IMPS</span>
-        </div>
-
-        <div style={{ backgroundColor: '#1C1C1C', border: '1px solid #333333', borderRadius: '12px', padding: '20px' }}>
-          <div style={{ fontSize: '12px', color: '#A3A3A3', marginBottom: '4px' }}>QuickBite Commission (10%)</div>
-          <div style={{ fontSize: '26px', fontWeight: 900, color: '#FF7900' }}>
-            ₹{earningsSummary.platformCommissionPaid.toLocaleString()}
-          </div>
-          <span style={{ fontSize: '11px', color: '#A3A3A3' }}>Platform tech & delivery service</span>
-        </div>
-      </div>
-
-      {/* Payout History Table */}
-      <div style={{ backgroundColor: '#1C1C1C', border: '1px solid #333333', borderRadius: '14px', padding: '24px' }}>
-        <h3 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 16px 0', color: '#FFFFFF' }}>
-          Payout Disbursements History
-        </h3>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {payoutHistory.map((p) => (
-            <div
-              key={p.id}
-              style={{
-                backgroundColor: '#242424',
-                border: '1px solid #333333',
-                borderRadius: '10px',
-                padding: '16px 20px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '12px'
-              }}
-            >
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                  <span style={{ fontSize: '15px', fontWeight: 700, color: '#FFFFFF' }}>#{p.id}</span>
-                  <Badge variant="success">{p.status}</Badge>
-                </div>
-                <div style={{ fontSize: '12px', color: '#A3A3A3' }}>
-                  Processed on {p.date} • Sent to {p.account}
-                </div>
-              </div>
-
-              <div style={{ fontSize: '18px', fontWeight: 900, color: '#22C55E' }}>
-                ₹{p.amount.toLocaleString()}
-              </div>
+      <div className="container zsubpage-container home-stagger-grid">
+        <section className="zsub-banner zsub-banner--pop">
+          <div className="zsub-banner__row">
+            <span className="zsub-banner__icon">
+              <Wallet size={17} />
+            </span>
+            <div className="zsub-banner__text">
+              <strong>Available Payout Balance: {formatCur(stats.availableBalance)}</strong>
+              <span>Live MongoDB settlements from your delivered orders</span>
             </div>
-          ))}
-        </div>
+          </div>
+        </section>
+
+        {loading ? (
+          <Skeleton height="180px" borderRadius="18px" />
+        ) : (
+          <>
+            <section className="zvendor-kpi-grid">
+              <div className="zvendor-kpi-card">
+                <span className="zvendor-kpi-label">Available to Withdraw</span>
+                <strong className="zvendor-kpi-value" style={{ color: '#16A34A' }}>
+                  {formatCur(stats.availableBalance)}
+                </strong>
+                <small>After {stats.commissionRate || 10}% platform fee</small>
+              </div>
+
+              <div className="zvendor-kpi-card">
+                <span className="zvendor-kpi-label">Gross Delivered Sales</span>
+                <strong className="zvendor-kpi-value">{formatCur(stats.totalRevenue)}</strong>
+                <small>{stats.completedOrdersCount || 0} completed orders</small>
+              </div>
+
+              <div className="zvendor-kpi-card">
+                <span className="zvendor-kpi-label">Total Settled</span>
+                <strong className="zvendor-kpi-value">{formatCur(stats.withdrawnAmount)}</strong>
+                <small>{payouts.length} payouts transferred</small>
+              </div>
+
+              <div className="zvendor-kpi-card">
+                <span className="zvendor-kpi-label">Platform Fee ({stats.commissionRate || 10}%)</span>
+                <strong className="zvendor-kpi-value" style={{ color: '#FF8A00' }}>
+                  {formatCur(stats.commissionPaid)}
+                </strong>
+                <small>Delivery &amp; app infrastructure</small>
+              </div>
+            </section>
+
+            <section className="zvendor-section-card">
+              <div className="zvendor-section-head">
+                <div className="zvendor-head-title">
+                  <Sparkles size={17} color="#FF8A00" />
+                  <h3>Payout History ({payouts.length})</h3>
+                </div>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={Wallet}
+                  onClick={() => setIsPayoutModalOpen(true)}
+                  disabled={(stats.availableBalance || 0) <= 0}
+                >
+                  Withdraw Funds
+                </Button>
+              </div>
+
+              {payouts.length === 0 ? (
+                <div className="zvendor-empty-inline">
+                  Abhi koi payout withdraw nahi hua hai. Delivered orders complete hote hi aap yahan se balance withdraw kar sakte hain.
+                </div>
+              ) : (
+                <div className="zvendor-top-dishes">
+                  {payouts.map((p, idx) => (
+                    <div key={p._id || idx} className="zvendor-top-dish-row">
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <strong>#{p.payoutId}</strong>
+                          <Badge variant="success">{p.status}</Badge>
+                        </div>
+                        <span>
+                          {new Date(p.createdAt).toLocaleDateString()} • {p.accountLabel}
+                        </span>
+                      </div>
+                      <strong style={{ color: '#16A34A', fontSize: '15px' }}>
+                        {formatCur(p.amount)}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </>
+        )}
       </div>
 
-      {/* Request Payout Modal */}
-      <Modal isOpen={isPayoutModalOpen} onClose={() => setIsPayoutModalOpen(false)} title="Request Merchant Payout">
-        <form onSubmit={handleRequestPayout} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <p style={{ margin: 0, fontSize: '13px', color: '#A3A3A3' }}>
-            Available for immediate transfer: <strong style={{ color: '#22C55E' }}>₹{earningsSummary.availableBalance.toLocaleString()}</strong>
+      <Modal
+        isOpen={isPayoutModalOpen}
+        onClose={() => setIsPayoutModalOpen(false)}
+        title="Withdraw Stall Earnings"
+      >
+        <form onSubmit={handleRequestPayout} className="zprof-modal-form">
+          <p className="zprof-modal-muted">
+            Available balance: <strong>{formatCur(stats.availableBalance)}</strong>
           </p>
 
-          <div>
-            <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>
-              Withdrawal Amount (₹)
-            </label>
+          <div className="qb-field">
+            <label className="qb-field__label">Amount (₹)</label>
             <input
               type="number"
-              max={earningsSummary.availableBalance}
+              required
+              min={1}
+              max={Math.floor(stats.availableBalance || 0)}
               value={payoutAmount}
               onChange={(e) => setPayoutAmount(e.target.value)}
-              style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '16px', fontWeight: 700, outline: 'none' }}
+              className="qb-field__input qb-field__input--plain"
             />
           </div>
 
-          <div>
-            <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>
-              Transfer To
-            </label>
-            <div style={{ backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '12px', fontSize: '13px', color: '#FFFFFF' }}>
-              HDFC Bank • Current A/C •••• 4492 (Verified)
-            </div>
+          <div className="qb-field">
+            <label className="qb-field__label">UPI ID / Bank Account</label>
+            <input
+              type="text"
+              required
+              value={accountLabel}
+              onChange={(e) => setAccountLabel(e.target.value)}
+              placeholder="e.g. stallname@okaxis or SBI •••• 1234"
+              className="qb-field__input qb-field__input--plain"
+            />
           </div>
 
-          <Button variant="primary" type="submit" loading={requesting} style={{ marginTop: '6px' }}>
-            Confirm & Initiate Transfer
+          <Button
+            variant="primary"
+            type="submit"
+            fullWidth
+            loading={requesting}
+            icon={CheckCircle2}
+          >
+            Confirm Withdrawal
           </Button>
         </form>
       </Modal>

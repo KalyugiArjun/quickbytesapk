@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Tag, Plus, Trash2, Calendar, CheckCircle2 } from 'lucide-react';
+import { Tag, Plus, Trash2, Calendar } from 'lucide-react';
 import api from '../../services/api';
 import Button from '../../components/common/Button';
 import Modal from '../../components/common/Modal';
@@ -11,21 +11,22 @@ const AdminCouponManagement = () => {
   const [coupons, setCoupons] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [code, setCode] = useState('');
   const [title, setTitle] = useState('');
   const [discountType, setDiscountType] = useState('percentage');
   const [discountValue, setDiscountValue] = useState('');
-  const [minOrderValue, setMinOrderValue] = useState('199');
-  const [maxDiscount, setMaxDiscount] = useState('150');
+  const [minOrderValue, setMinOrderValue] = useState('149');
+  const [maxDiscount, setMaxDiscount] = useState('120');
   const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const fetchCoupons = async () => {
     try {
       const res = await api.get('/coupons');
-      if (res.data.success) {
-        setCoupons(res.data.coupons);
+      if (res.data?.success) {
+        setCoupons(res.data.coupons || []);
       }
     } catch (err) {
       console.error('Failed to load coupons:', err);
@@ -56,10 +57,11 @@ const AdminCouponManagement = () => {
         maxDiscount: Number(maxDiscount) || 500
       });
 
-      if (res.data.success) {
+      if (res.data?.success) {
         showToast(`Coupon ${code.toUpperCase()} created!`, 'success');
         setIsModalOpen(false);
         setCode('');
+        setTitle('');
         setDiscountValue('');
         fetchCoupons();
       }
@@ -70,162 +72,174 @@ const AdminCouponManagement = () => {
     }
   };
 
-  const handleDeleteCoupon = async (id) => {
-    if (!window.confirm('Delete this coupon code?')) return;
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await api.delete(`/coupons/${id}`);
+      await api.delete(`/coupons/${deleteTarget._id}`);
       showToast('Coupon removed', 'info');
-      setCoupons((prev) => prev.filter((c) => c._id !== id));
-    } catch (err) {
+      setCoupons((prev) => prev.filter((c) => c._id !== deleteTarget._id));
+      setDeleteTarget(null);
+    } catch {
       showToast('Failed to delete coupon', 'error');
+    } finally {
+      setDeleting(false);
     }
   };
 
   return (
-    <div style={{ padding: '30px', maxWidth: '1100px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+    <div className="zadmin-wrap">
+      <div className="zadmin-page-head">
         <div>
-          <h1 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 6px 0' }}>
-            Coupons & Promotional Deals
-          </h1>
-          <p style={{ color: '#A3A3A3', fontSize: '14px', margin: 0 }}>
-            Create platform-wide discount codes and encourage customer feast checkouts.
-          </p>
+          <h1>Platform Coupons &amp; Promotional Deals</h1>
+          <p>Global promo codes banayein aur active discount campaigns monitor karein.</p>
         </div>
 
         <Button variant="primary" icon={Plus} onClick={() => setIsModalOpen(true)}>
-          Create New Coupon
+          Create Coupon
         </Button>
       </div>
 
       {loading ? (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '16px' }}>
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} height="150px" borderRadius="12px" />
-          ))}
-        </div>
+        <Skeleton height="240px" borderRadius="18px" />
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '16px' }}>
+        <div className="zadmin-coupon-grid">
           {coupons.map((c) => (
-            <div
-              key={c._id}
-              style={{
-                backgroundColor: '#1C1C1C',
-                border: '1px solid #333333',
-                borderRadius: '12px',
-                padding: '20px',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                position: 'relative'
-              }}
-            >
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                  <div style={{ backgroundColor: 'rgba(255, 121, 0, 0.15)', border: '1px dashed #FF7900', color: '#FF7900', padding: '4px 10px', borderRadius: '6px', fontSize: '14px', fontWeight: 800 }}>
-                    {c.code}
-                  </div>
-                  <button
-                    onClick={() => handleDeleteCoupon(c._id)}
-                    style={{ background: 'none', border: 'none', color: '#EF4444', cursor: 'pointer', padding: '4px' }}
-                  >
-                    <Trash2 size={15} />
-                  </button>
+            <div key={c._id} className="zadmin-panel zadmin-coupon-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
+                <div>
+                  <span className="zprof-coupon-code">{c.code}</span>
+                  <h3 style={{ margin: '8px 0 4px 0', fontSize: '16px', color: '#1C1C1C' }}>
+                    {c.title}
+                  </h3>
+                  <p style={{ margin: 0, fontSize: '12px', color: '#5C625E' }}>
+                    {c.discountType === 'percentage'
+                      ? `${c.discountValue}% OFF up to ₹${c.maxDiscount}`
+                      : `Flat ₹${c.discountValue} OFF`}{' '}
+                    • Min ₹{c.minOrderValue}
+                  </p>
                 </div>
 
-                <h4 style={{ margin: '0 0 6px 0', fontSize: '15px', color: '#FFFFFF' }}>{c.title}</h4>
-                <p style={{ margin: 0, fontSize: '12px', color: '#A3A3A3', lineHeight: 1.4 }}>
-                  {c.discountType === 'percentage' ? `${c.discountValue}% OFF up to ₹${c.maxDiscount}` : `Flat ₹${c.discountValue} OFF`}
-                </p>
-                <div style={{ fontSize: '11px', color: '#737373', marginTop: '6px' }}>
-                  Min Order Value: ₹{c.minOrderValue} • Redeemed: {c.usedCount} times
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(c)}
+                  className="zvendor-icon-btn zvendor-icon-btn--danger"
+                  aria-label="Delete coupon"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+
+              <div className="zadmin-coupon-foot">
+                <span>
+                  <Calendar size={12} /> Valid till {new Date(c.validUntil).toLocaleDateString()}
+                </span>
+                <strong>{c.usedCount || 0} used</strong>
               </div>
             </div>
           ))}
         </div>
       )}
 
-      {/* Create Coupon Modal */}
-      <Modal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        title="Create Platform Promo Code"
-      >
-        <form onSubmit={handleCreateCoupon} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div>
-            <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Coupon Code *</label>
+      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Create Promo Coupon">
+        <form onSubmit={handleCreateCoupon} className="zprof-modal-form">
+          <div className="qb-field">
+            <label className="qb-field__label">Coupon Code *</label>
             <input
               type="text"
+              required
               value={code}
-              onChange={(e) => setCode(e.target.value.toUpperCase())}
-              placeholder="e.g. MOJ50"
-              style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
+              onChange={(e) => setCode(e.target.value.toUpperCase().replace(/\s+/g, ''))}
+              placeholder="e.g. JAN1DEAL"
+              className="qb-field__input qb-field__input--plain"
             />
           </div>
 
-          <div>
-            <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Title</label>
+          <div className="qb-field">
+            <label className="qb-field__label">Offer Title</label>
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. 50% Weekend Biryani Deal"
-              style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
+              placeholder="e.g. New Year Launch Special"
+              className="qb-field__input qb-field__input--plain"
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-            <div>
-              <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Discount Type</label>
+          <div className="zpartner-row-2">
+            <div className="qb-field">
+              <label className="qb-field__label">Discount Type</label>
               <select
                 value={discountType}
                 onChange={(e) => setDiscountType(e.target.value)}
-                style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
+                className="qb-field__input qb-field__input--plain"
               >
                 <option value="percentage">Percentage (%)</option>
-                <option value="flat">Flat Cash (₹)</option>
+                <option value="flat">Flat Amount (₹)</option>
               </select>
             </div>
-            <div>
-              <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Value ({discountType === 'percentage' ? '%' : '₹'}) *</label>
+            <div className="qb-field">
+              <label className="qb-field__label">Value *</label>
               <input
                 type="number"
+                required
+                min={1}
                 value={discountValue}
                 onChange={(e) => setDiscountValue(e.target.value)}
-                placeholder="20"
-                style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
+                placeholder="e.g. 25"
+                className="qb-field__input qb-field__input--plain"
               />
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-            <div>
-              <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Min Order (₹)</label>
+          <div className="zpartner-row-2">
+            <div className="qb-field">
+              <label className="qb-field__label">Min Order (₹)</label>
               <input
                 type="number"
+                min={0}
                 value={minOrderValue}
                 onChange={(e) => setMinOrderValue(e.target.value)}
-                placeholder="199"
-                style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
+                className="qb-field__input qb-field__input--plain"
               />
             </div>
-            <div>
-              <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Max Discount (₹)</label>
+            <div className="qb-field">
+              <label className="qb-field__label">Max Discount (₹)</label>
               <input
                 type="number"
+                min={0}
                 value={maxDiscount}
                 onChange={(e) => setMaxDiscount(e.target.value)}
-                placeholder="150"
-                style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
+                className="qb-field__input qb-field__input--plain"
               />
             </div>
           </div>
 
-          <Button variant="primary" type="submit" loading={saving} style={{ marginTop: '8px' }}>
-            Publish Promo Code
+          <Button variant="primary" type="submit" fullWidth loading={saving} icon={Tag}>
+            Publish Coupon Live
           </Button>
         </form>
+      </Modal>
+
+      <Modal
+        isOpen={!!deleteTarget}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        title="Delete Coupon?"
+        maxWidth="380px"
+      >
+        <div className="zprof-modal-form">
+          <p className="zprof-modal-muted">
+            Delete coupon <strong>{deleteTarget?.code}</strong>?
+          </p>
+          <div className="qb-replace-modal__actions">
+            <Button variant="outline" fullWidth disabled={deleting} onClick={() => setDeleteTarget(null)}>
+              Cancel
+            </Button>
+            <Button variant="danger" fullWidth loading={deleting} onClick={handleConfirmDelete}>
+              Delete
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

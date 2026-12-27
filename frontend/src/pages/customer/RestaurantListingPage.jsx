@@ -1,16 +1,23 @@
 import React, { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Search, Filter, Leaf, Star, ArrowUpDown } from 'lucide-react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
+import { ChevronLeft, Search, X, Clock } from 'lucide-react';
 import api from '../../services/api';
 import RestaurantCard from '../../components/common/RestaurantCard';
+import BottomNav from '../../components/common/BottomNav';
 import { Skeleton } from '../../components/common/Skeleton';
 import EmptyState from '../../components/common/EmptyState';
+import { useLocationContext } from '../../context/LocationContext';
 
 const RestaurantListingPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { coordinates, radiusKm } = useLocationContext();
+
   const [restaurants, setRestaurants] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [localSearch, setLocalSearch] = useState(searchParams.get('search') || '');
+  const [fastOnly, setFastOnly] = useState(false);
 
   const currentSearch = searchParams.get('search') || '';
   const currentCuisine = searchParams.get('cuisine') || 'All';
@@ -18,31 +25,40 @@ const RestaurantListingPage = () => {
   const currentSort = searchParams.get('sort') || 'rating';
 
   useEffect(() => {
-    const fetchData = async () => {
-      setLoading(true);
-      try {
-        const queryParams = new URLSearchParams();
-        if (currentSearch) queryParams.set('search', currentSearch);
-        if (currentCuisine && currentCuisine !== 'All') queryParams.set('cuisine', currentCuisine);
-        if (currentVegOnly) queryParams.set('isPureVeg', 'true');
-        if (currentSort) queryParams.set('sort', currentSort);
+    let cancelled = false;
+    setLoading(true);
 
-        const [resRest, resCat] = await Promise.all([
-          api.get(`/restaurants?${queryParams.toString()}`),
-          api.get('/categories')
-        ]);
+    const queryParams = new URLSearchParams();
+    if (currentSearch) queryParams.set('search', currentSearch);
+    if (currentCuisine && currentCuisine !== 'All') queryParams.set('cuisine', currentCuisine);
+    if (currentVegOnly) queryParams.set('isPureVeg', 'true');
+    if (currentSort) queryParams.set('sort', currentSort);
+    if (coordinates?.lat != null && coordinates?.lng != null) {
+      queryParams.set('lat', String(coordinates.lat));
+      queryParams.set('lng', String(coordinates.lng));
+      queryParams.set('radiusKm', String(radiusKm || 15));
+    }
 
-        if (resRest.data.success) setRestaurants(resRest.data.data);
-        if (resCat.data.success) setCategories(resCat.data.categories);
-      } catch (err) {
-        console.error('Failed to fetch restaurants:', err);
-      } finally {
-        setLoading(false);
-      }
+    Promise.all([
+      api.get(`/restaurants?${queryParams.toString()}`),
+      api.get('/categories')
+    ])
+      .then(([resRest, resCat]) => {
+        if (cancelled) return;
+        if (resRest.data.success) setRestaurants(resRest.data.data || []);
+        if (resCat.data.success) setCategories(resCat.data.categories || []);
+      })
+      .catch((err) => {
+        console.error('Failed to fetch vendors:', err);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
     };
-
-    fetchData();
-  }, [currentSearch, currentCuisine, currentVegOnly, currentSort]);
+  }, [currentSearch, currentCuisine, currentVegOnly, currentSort, coordinates?.lat, coordinates?.lng, radiusKm]);
 
   const updateParam = (key, val) => {
     const newParams = new URLSearchParams(searchParams);
@@ -54,141 +70,153 @@ const RestaurantListingPage = () => {
     setSearchParams(newParams);
   };
 
+  const searchNeedle = localSearch.trim().toLowerCase();
+  const visibleRestaurants = restaurants.filter((rest) => {
+    if (fastOnly && (rest.deliveryTimeMinutes || 15) > 10) return false;
+    if (searchNeedle) {
+      const text = `${rest.name || ''} ${rest.tagline || ''} ${(rest.cuisineType || []).join(' ')}`.toLowerCase();
+      if (!text.includes(searchNeedle)) return false;
+    }
+    return true;
+  });
+
   return (
-    <div style={{ minHeight: '80vh', padding: '40px 0' }}>
-      <div className="container">
-        {/* Header */}
-        <div style={{ marginBottom: '30px' }}>
-          <h1 style={{ fontSize: '28px', fontWeight: 800, margin: '0 0 8px 0' }}>
-            Restaurants & Cloud Kitchens
-          </h1>
-          <p style={{ color: '#A3A3A3', fontSize: '14px', margin: 0 }}>
-            Discover Mumbai's best handpicked cuisines and hot meals delivered in minutes.
-          </p>
+    <div className="zvendors-page">
+      {/* Sticky Compact Mobile & Desktop Sub-Header */}
+      <div className="zvendors-sticky">
+        <div className="container zvendors-header">
+          <button
+            type="button"
+            className="zprof-back-btn"
+            onClick={() => navigate('/')}
+            aria-label="Back to home"
+          >
+            <ChevronLeft size={20} />
+          </button>
+
+          <div className="zvendors-title-wrap">
+            <h1 className="zvendors-title">Local Food Vendors</h1>
+            <span className="zvendors-subtitle">
+              {visibleRestaurants.length}{' '}
+              {visibleRestaurants.length === 1 ? 'verified stall' : 'verified stalls'} nearby
+            </span>
+          </div>
+
+          <button
+            type="button"
+            className={`home-veg-switch ${currentVegOnly ? 'home-veg-switch--active' : ''}`}
+            onClick={() => updateParam('isPureVeg', !currentVegOnly)}
+            aria-pressed={currentVegOnly}
+          >
+            <span>VEG</span>
+            <span className="home-veg-switch__track">
+              <span className="home-veg-switch__thumb" />
+            </span>
+          </button>
         </div>
 
-        {/* Filter Controls Bar */}
-        <div
-          style={{
-            backgroundColor: '#1C1C1C',
-            border: '1px solid #333333',
-            borderRadius: '12px',
-            padding: '16px 20px',
-            marginBottom: '32px',
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '16px'
-          }}
-        >
-          {/* Cuisines Pills */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+        {/* Search + Single-Row Category Chips */}
+        <div className="container zvendors-controls">
+          <div className="zvendors-search-row">
+            <div className="vendor-detail__search-wrap">
+              <Search size={16} className="vendor-detail__search-icon" />
+              <input
+                type="text"
+                className="vendor-detail__search-input"
+                placeholder="Search stalls, Maggi, Momos, Fulki..."
+                value={localSearch}
+                onChange={(e) => setLocalSearch(e.target.value)}
+              />
+              {localSearch && (
+                <button
+                  type="button"
+                  className="qb-search-clear"
+                  onClick={() => {
+                    setLocalSearch('');
+                    updateParam('search', '');
+                  }}
+                  aria-label="Clear search"
+                >
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="zvendors-chips-scroll">
             <button
+              type="button"
+              className={`home-filter-chip ${currentCuisine === 'All' ? 'home-filter-chip--active' : ''}`}
               onClick={() => updateParam('cuisine', 'All')}
-              style={{
-                backgroundColor: currentCuisine === 'All' ? '#FF7900' : '#242424',
-                color: currentCuisine === 'All' ? '#FFFFFF' : '#A3A3A3',
-                border: '1px solid #333333',
-                borderRadius: '9999px',
-                padding: '6px 14px',
-                fontSize: '13px',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
             >
-              All Cuisines
+              <span>All Stalls</span>
             </button>
+
+            <button
+              type="button"
+              className={`home-filter-chip ${fastOnly ? 'home-filter-chip--active' : ''}`}
+              onClick={() => setFastOnly(!fastOnly)}
+            >
+              <Clock size={12} />
+              <span>Under 10m</span>
+            </button>
+
             {categories.map((cat) => (
               <button
                 key={cat._id}
-                onClick={() => updateParam('cuisine', cat.name)}
-                style={{
-                  backgroundColor: currentCuisine === cat.name ? '#FF7900' : '#242424',
-                  color: currentCuisine === cat.name ? '#FFFFFF' : '#A3A3A3',
-                  border: '1px solid #333333',
-                  borderRadius: '9999px',
-                  padding: '6px 14px',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  cursor: 'pointer'
-                }}
+                type="button"
+                className={`home-filter-chip ${currentCuisine === cat.name ? 'home-filter-chip--active' : ''}`}
+                onClick={() => updateParam('cuisine', currentCuisine === cat.name ? 'All' : cat.name)}
               >
-                {cat.name}
+                <span>{cat.name}</span>
               </button>
             ))}
-          </div>
 
-          {/* Quick Veg & Sort toggles */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            {/* Pure Veg Switch */}
-            <button
-              onClick={() => updateParam('isPureVeg', !currentVegOnly)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                backgroundColor: currentVegOnly ? 'rgba(34, 197, 94, 0.2)' : '#242424',
-                color: currentVegOnly ? '#4ADE80' : '#A3A3A3',
-                border: currentVegOnly ? '1px solid #22C55E' : '1px solid #333333',
-                borderRadius: '8px',
-                padding: '6px 14px',
-                fontSize: '13px',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
+            <select
+              className="home-sort-select"
+              value={currentSort}
+              onChange={(e) => updateParam('sort', e.target.value)}
+              aria-label="Sort vendors"
             >
-              <Leaf size={14} color={currentVegOnly ? '#4ADE80' : '#A3A3A3'} />
-              Pure Veg Only
-            </button>
-
-            {/* Sort Select */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <ArrowUpDown size={14} color="#A3A3A3" />
-              <select
-                value={currentSort}
-                onChange={(e) => updateParam('sort', e.target.value)}
-                style={{
-                  backgroundColor: '#242424',
-                  color: '#FFFFFF',
-                  border: '1px solid #333333',
-                  borderRadius: '8px',
-                  padding: '6px 10px',
-                  fontSize: '13px',
-                  outline: 'none',
-                  cursor: 'pointer'
-                }}
-              >
-                <option value="rating">Highest Rated</option>
-                <option value="deliveryTime">Fastest Delivery</option>
-                <option value="deliveryFee">Lowest Delivery Fee</option>
-              </select>
-            </div>
+              <option value="rating">Top Rated</option>
+              <option value="deliveryTime">Fastest Delivery</option>
+              <option value="deliveryFee">Lowest Fee</option>
+            </select>
           </div>
         </div>
+      </div>
 
-        {/* Restaurant Cards Grid */}
+      <div className="container zvendors-body">
         {loading ? (
-          <div className="grid-responsive-cards">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <Skeleton key={i} height="320px" borderRadius="14px" />
+          <div className="restaurant-grid">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Skeleton key={i} height="290px" borderRadius="22px" />
             ))}
           </div>
-        ) : restaurants.length === 0 ? (
+        ) : visibleRestaurants.length === 0 ? (
           <EmptyState
-            title="No restaurants matched your filters"
-            message="Try resetting your cuisine or vegetarian filters to view other kitchens."
+            title="No vendors matched your filters"
+            message="Try resetting your category, veg filter, or search text to view nearby stalls."
             actionText="Reset Filters"
-            onAction={() => setSearchParams({})}
+            onAction={() => {
+              setLocalSearch('');
+              setFastOnly(false);
+              setSearchParams({});
+            }}
           />
         ) : (
-          <div className="grid-responsive-cards">
-            {restaurants.map((rest) => (
+          <div
+            key={`${currentCuisine}-${currentVegOnly}-${currentSort}-${fastOnly}`}
+            className="restaurant-grid home-stagger-grid"
+          >
+            {visibleRestaurants.map((rest) => (
               <RestaurantCard key={rest._id} restaurant={rest} />
             ))}
           </div>
         )}
       </div>
+
+      <BottomNav />
     </div>
   );
 };

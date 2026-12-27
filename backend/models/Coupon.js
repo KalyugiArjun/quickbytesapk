@@ -9,6 +9,11 @@ const couponSchema = new mongoose.Schema(
       uppercase: true,
       trim: true
     },
+    restaurantId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Restaurant',
+      default: null
+    },
     title: {
       type: String,
       default: 'Special QuickBite Discount'

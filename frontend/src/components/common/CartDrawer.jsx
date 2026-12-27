@@ -1,7 +1,19 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, MoreVertical, Trash2, Plus, Minus, ShoppingBag, Check } from 'lucide-react';
+import {
+  ChevronLeft,
+  Trash2,
+  Plus,
+  Minus,
+  ShoppingBag,
+  Sparkles,
+  Tag,
+  X,
+  ArrowRight
+} from 'lucide-react';
 import { useCart } from '../../context/CartContext';
+import api from '../../services/api';
+import Button from './Button';
 
 const CartDrawer = () => {
   const {
@@ -18,12 +30,27 @@ const CartDrawer = () => {
     setIsCartOpen,
     updateQuantity,
     removeFromCart,
+    clearCart,
     applyCoupon,
     removeCoupon
   } = useCart();
 
-  const [selectAll, setSelectAll] = useState(true);
   const navigate = useNavigate();
+  const [couponInput, setCouponInput] = useState('');
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
+  const [availableCoupons, setAvailableCoupons] = useState([]);
+
+  useEffect(() => {
+    if (!isCartOpen || availableCoupons.length > 0) return;
+    api
+      .get('/coupons')
+      .then((res) => {
+        if (res.data?.success) {
+          setAvailableCoupons((res.data.coupons || []).slice(0, 3));
+        }
+      })
+      .catch(() => {});
+  }, [isCartOpen, availableCoupons.length]);
 
   if (!isCartOpen) return null;
 
@@ -32,378 +59,268 @@ const CartDrawer = () => {
     navigate('/checkout');
   };
 
+  const handleApplyCouponSubmit = async (e) => {
+    e?.preventDefault();
+    const code = couponInput.trim();
+    if (!code) return;
+    setApplyingCoupon(true);
+    try {
+      const res = await applyCoupon(code);
+      if (res?.success) {
+        setCouponInput('');
+      }
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
+
+  const handleQuickApplyCoupon = async (code) => {
+    setApplyingCoupon(true);
+    try {
+      await applyCoupon(code);
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
+
   const formatCur = (val) => `₹${Math.round(val || 0)}`;
+  const savingsTarget = 199;
+  const remainingForOffer = Math.max(0, Math.round(savingsTarget - subtotal));
+  const progressPct = Math.min(100, Math.round((subtotal / savingsTarget) * 100));
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.82)',
-        backdropFilter: 'blur(8px)',
-        zIndex: 11000,
-        display: 'flex',
-        justifyContent: 'flex-end'
-      }}
-      onClick={() => setIsCartOpen(false)}
-    >
-      <div
-        className="animate-slide-up"
-        style={{
-          width: '100%',
-          maxWidth: '430px',
-          height: '100%',
-          backgroundColor: '#121212',
-          borderLeft: '1px solid rgba(255, 255, 255, 0.08)',
-          display: 'flex',
-          flexDirection: 'column',
-          boxShadow: '-10px 0 40px rgba(0, 0, 0, 0.9)',
-          position: 'relative'
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Top Header Bar matching Screen 3 */}
-        <div
-          style={{
-            padding: '16px 20px',
-            borderBottom: '1px solid rgba(255, 255, 255, 0.07)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            backgroundColor: '#161616'
-          }}
-        >
-          {/* Back Circular Button */}
+    <div className="qb-drawer-overlay" onClick={() => setIsCartOpen(false)}>
+      <div className="qb-drawer zcart-drawer zsub-fade-enter" onClick={(e) => e.stopPropagation()}>
+        {/* Unified Sticky Header */}
+        <div className="zprof-mobile-bar zcart-topbar">
           <button
+            type="button"
+            className="zprof-back-btn"
             onClick={() => setIsCartOpen(false)}
-            style={{
-              width: '38px',
-              height: '38px',
-              borderRadius: '50%',
-              backgroundColor: '#222222',
-              border: '1px solid rgba(255, 255, 255, 0.08)',
-              color: '#FFFFFF',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer'
-            }}
-            aria-label="Back"
+            aria-label="Close cart"
           >
             <ChevronLeft size={20} />
           </button>
 
-          {/* Heading with Item Count */}
-          <h3 style={{ fontSize: '18px', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>
-            {itemCount} {itemCount === 1 ? 'Item' : 'Items'}
-          </h3>
+          <h1 className="zprof-mobile-title">
+            Your <span className="zprof-title-accent">Cart</span>
+          </h1>
 
-          {/* Select All and 3 Dots Options */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              onClick={() => setSelectAll(!selectAll)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                cursor: 'pointer',
-                fontSize: '12px',
-                fontWeight: 600,
-                color: selectAll ? '#FF7200' : '#8E8E93'
-              }}
-            >
-              <div
-                style={{
-                  width: '18px',
-                  height: '18px',
-                  borderRadius: '50%',
-                  border: selectAll ? '5px solid #FF7200' : '2px solid #555555',
-                  backgroundColor: '#1E1E1E'
-                }}
-              />
-              <span>Select All</span>
-            </div>
-
-            <button
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '50%',
-                backgroundColor: 'transparent',
-                border: 'none',
-                color: '#9E9E9E',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer'
-              }}
-              aria-label="Options"
-            >
-              <MoreVertical size={18} />
+          {items.length > 0 ? (
+            <button type="button" className="zcart-clear-btn" onClick={clearCart}>
+              Clear
             </button>
-          </div>
-        </div>
-
-        {/* Cart Items List */}
-        <div
-          style={{
-            flex: 1,
-            overflowY: 'auto',
-            padding: '16px 20px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '12px'
-          }}
-        >
-          {items.length === 0 ? (
-            <div
-              style={{
-                flex: 1,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: '60px 20px',
-                textAlign: 'center',
-                gap: '14px'
-              }}
-            >
-              <div
-                style={{
-                  width: '74px',
-                  height: '74px',
-                  borderRadius: '50%',
-                  backgroundColor: '#1E1E1E',
-                  border: '1px solid #2A2A2A',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#FF7200'
-                }}
-              >
-                <ShoppingBag size={34} />
-              </div>
-              <h4 style={{ margin: 0, fontSize: '17px', color: '#FFFFFF' }}>Your cart is empty</h4>
-              <p style={{ margin: 0, fontSize: '13px', color: '#8E8E93', maxWidth: '240px' }}>
-                Add gourmet pizzas, burgers, desserts or drinks to get started.
-              </p>
-            </div>
           ) : (
-            items.map((item) => (
-              <div
-                key={item._id}
-                style={{
-                  backgroundColor: '#1B1B1B',
-                  border: '1px solid rgba(255, 255, 255, 0.07)',
-                  borderRadius: '18px',
-                  padding: '12px 14px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '12px',
-                  position: 'relative'
-                }}
-              >
-                {/* Food Thumbnail - Full crisp view */}
-                <div
-                  style={{
-                    width: '68px',
-                    height: '68px',
-                    borderRadius: '16px',
-                    overflow: 'hidden',
-                    backgroundColor: '#161616',
-                    border: '1px solid rgba(255, 255, 255, 0.08)',
-                    flexShrink: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center'
-                  }}
-                >
-                  <img
-                    src={item.image}
-                    alt={item.name}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center' }}
-                    onError={(e) => {
-                      e.currentTarget.src = 'https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=400&q=80';
-                    }}
-                  />
-                </div>
-
-                {/* Details */}
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                    <h5
-                      style={{
-                        fontSize: '14px',
-                        fontWeight: 700,
-                        color: '#FFFFFF',
-                        margin: 0,
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        paddingRight: '18px'
-                      }}
-                    >
-                      {item.name}
-                    </h5>
-
-                    {/* Trash Delete Icon */}
-                    <button
-                      onClick={() => removeFromCart(item._id)}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        color: '#737373',
-                        cursor: 'pointer',
-                        padding: '2px',
-                        display: 'flex'
-                      }}
-                      onMouseEnter={(e) => (e.currentTarget.style.color = '#EF4444')}
-                      onMouseLeave={(e) => (e.currentTarget.style.color = '#737373')}
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-
-                  <div style={{ fontSize: '11px', color: '#8E8E93', marginTop: '2px' }}>
-                    {item.variants?.[0]?.name || '12 Inch'}
-                  </div>
-
-                  {/* Price and Quantity Pill */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '8px' }}>
-                    <div style={{ fontSize: '14px', fontWeight: 800, color: '#FFFFFF' }}>
-                      {formatCur(item.price)}
-                    </div>
-
-                    {/* Quantity Pill matching Screen 3 */}
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        backgroundColor: '#252525',
-                        borderRadius: '9999px',
-                        padding: '3px 8px'
-                      }}
-                    >
-                      <button
-                        onClick={() => updateQuantity(item._id, item.quantity - 1)}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          color: '#A3A3A3',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          padding: '2px'
-                        }}
-                      >
-                        <Minus size={13} />
-                      </button>
-
-                      <span style={{ fontSize: '12px', fontWeight: 800, color: '#FFFFFF', minWidth: '16px', textAlign: 'center' }}>
-                        {item.quantity < 10 ? `0${item.quantity}` : item.quantity}
-                      </span>
-
-                      <button
-                        onClick={() => updateQuantity(item._id, item.quantity + 1)}
-                        style={{
-                          width: '20px',
-                          height: '20px',
-                          borderRadius: '50%',
-                          backgroundColor: '#FF7200',
-                          border: 'none',
-                          color: '#FFFFFF',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center'
-                        }}
-                      >
-                        <Plus size={12} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Selection Circle indicator */}
-                <div
-                  style={{
-                    width: '18px',
-                    height: '18px',
-                    borderRadius: '50%',
-                    border: selectAll ? '5px solid #FF7200' : '2px solid #555555',
-                    backgroundColor: '#1E1E1E',
-                    flexShrink: 0
-                  }}
-                />
-              </div>
-            ))
+            <span className="zsubpage-count-pill">{itemCount}</span>
           )}
         </div>
 
-        {/* Bottom Checkout Sheet matching Screen 3 */}
+        {/* Cart Body */}
+        <div className="qb-drawer__list zcart-list">
+          {/* Unified Forest-Green Hero Summary Strip */}
+          <div className="zsub-banner zsub-banner--pop">
+            <div className="zsub-banner__row">
+              <span className="zsub-banner__icon">
+                <Sparkles size={16} />
+              </span>
+              <div className="zsub-banner__text">
+                <strong>
+                  {items.length > 0
+                    ? restaurant?.name || 'Local Street Vendor'
+                    : 'Fresh Street Food Cart'}
+                </strong>
+                <span>
+                  {items.length > 0
+                    ? coupon
+                      ? `Promo ${coupon.code} applied — saving ${formatCur(discount)}!`
+                      : deliveryFee === 0
+                      ? 'Zero delivery fee on this stall • Apply promo below'
+                      : remainingForOffer > 0
+                      ? `Add ${formatCur(remainingForOffer)} more for combo deals • Pickup ₹0`
+                      : `Delivery ${formatCur(deliveryFee)} • Or choose ₹0 Store Pickup at Checkout`
+                    : 'Add hot Maggi, Momos, Fulki & Samosas from nearby stalls'}
+                </span>
+              </div>
+              <span className="zsub-banner__badge">{itemCount}</span>
+            </div>
+
+            {items.length > 0 && (
+              <div className="zcart-progress-track">
+                <div className="zcart-progress-fill" style={{ width: `${progressPct}%` }} />
+              </div>
+            )}
+          </div>
+
+          {items.length === 0 ? (
+            <div className="zsub-empty-card">
+              <div className="zsub-empty-card__icon">
+                <ShoppingBag size={28} />
+              </div>
+              <h3 className="zsub-empty-card__title">Your cart is empty</h3>
+              <p className="zsub-empty-card__desc">
+                Looks like you haven&apos;t added any street-food items yet. Explore verified local stalls nearby!
+              </p>
+              <Button
+                variant="primary"
+                size="md"
+                onClick={() => {
+                  setIsCartOpen(false);
+                  navigate('/restaurants');
+                }}
+              >
+                Explore Vendors
+              </Button>
+            </div>
+          ) : (
+            <>
+              <div className="zcart-items-stack home-stagger-grid">
+                {items.map((item) => (
+                  <div key={item._id} className="zcart-item-card">
+                    <div className="zcart-item-card__thumb">
+                      <img
+                        src={item.image}
+                        alt={item.name}
+                        onError={(e) => {
+                          e.currentTarget.src =
+                            'https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=400&q=80';
+                        }}
+                      />
+                    </div>
+
+                    <div className="zcart-item-card__info">
+                      <div className="zcart-item-card__top">
+                        <h5 className="zcart-item-card__name">{item.name}</h5>
+                        <button
+                          type="button"
+                          className="zcart-item-card__delete"
+                          onClick={() => removeFromCart(item._id)}
+                          aria-label={`Remove ${item.name}`}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+
+                      <div className="zcart-item-card__bottom">
+                        <span className="zcart-item-card__price">
+                          {formatCur((item.discountPrice || item.price) * item.quantity)}
+                        </span>
+
+                        <div className="zcart-qty-pill">
+                          <button
+                            type="button"
+                            onClick={() => updateQuantity(item._id, item.quantity - 1)}
+                            aria-label="Decrease quantity"
+                          >
+                            <Minus size={13} />
+                          </button>
+                          <span>{item.quantity}</span>
+                          <button
+                            type="button"
+                            className="zcart-qty-pill__add"
+                            onClick={() => updateQuantity(item._id, item.quantity + 1)}
+                            aria-label="Increase quantity"
+                          >
+                            <Plus size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Coupon Apply Card inside Cart */}
+              <div className="zcart-coupon-box">
+                <div className="zcart-coupon-box__head">
+                  <Tag size={14} color="#FF8A00" />
+                  <span>Apply Promo Code</span>
+                </div>
+
+                {coupon ? (
+                  <div className="zcart-coupon-applied">
+                    <div>
+                      <strong>{coupon.code}</strong>
+                      <span>Saving {formatCur(discount)} on this order</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="zcart-coupon-remove"
+                      onClick={removeCoupon}
+                      aria-label="Remove coupon"
+                    >
+                      <X size={14} /> Remove
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <form onSubmit={handleApplyCouponSubmit} className="zcart-coupon-form">
+                      <input
+                        type="text"
+                        value={couponInput}
+                        onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                        placeholder="Enter promo code"
+                        className="zcart-coupon-input"
+                      />
+                      <button
+                        type="submit"
+                        disabled={applyingCoupon || !couponInput.trim()}
+                        className="zcart-coupon-apply-btn"
+                      >
+                        {applyingCoupon ? '...' : 'Apply'}
+                      </button>
+                    </form>
+
+                    {availableCoupons.length > 0 && (
+                      <div className="zcart-coupon-chips">
+                        {availableCoupons.map((c) => (
+                          <button
+                            key={c._id || c.code}
+                            type="button"
+                            className="zcart-coupon-chip"
+                            onClick={() => handleQuickApplyCoupon(c.code)}
+                            disabled={applyingCoupon}
+                          >
+                            <strong>{c.code}</strong>
+                            {c.minOrderValue ? ` • Min ₹${c.minOrderValue}` : ''}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Bill Summary & Checkout CTA */}
         {items.length > 0 && (
-          <div
-            style={{
-              backgroundColor: '#181818',
-              borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-              padding: '20px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '12px'
-            }}
-          >
-            {/* Calculation rows */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: '#A3A3A3' }}>
-              <span>Subtotal:</span>
-              <span style={{ color: '#FFFFFF', fontWeight: 700 }}>{formatCur(subtotal)}</span>
+          <div className="zcart-footer">
+            <div className="zcart-bill-card">
+              <div className="zcart-bill-row">
+                <span>Item Total</span>
+                <strong>{formatCur(subtotal)}</strong>
+              </div>
+              <div className="zcart-bill-row">
+                <span>Extra &amp; Hidden Charges</span>
+                <strong>₹0</strong>
+              </div>
+              {discount > 0 && (
+                <div className="zcart-bill-row zcart-bill-row--discount">
+                  <span>Promo Discount ({coupon?.code})</span>
+                  <strong>-{formatCur(discount)}</strong>
+                </div>
+              )}
+              <div className="zcart-bill-divider" />
+              <div className="zcart-bill-total">
+                <span>To Pay</span>
+                <strong>{formatCur(total)}</strong>
+              </div>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: '#A3A3A3' }}>
-              <span>Delivery:</span>
-              <span style={{ color: '#FFFFFF', fontWeight: 700 }}>{formatCur(deliveryFee)}</span>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: '#FF7200' }}>
-              <span>Discount:</span>
-              <span style={{ color: '#FF7200', fontWeight: 800 }}>-{formatCur(discount > 0 ? discount : 0)}</span>
-            </div>
-
-            <div style={{ height: '1px', backgroundColor: 'rgba(255, 255, 255, 0.08)', margin: '4px 0' }} />
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '15px', fontWeight: 800, color: '#FFFFFF' }}>
-              <span>Total:</span>
-              <span style={{ color: '#FF7200', fontSize: '18px' }}>{formatCur(total)}</span>
-            </div>
-
-            {/* Checkout Big CTA Button */}
-            <button
-              onClick={handleProceedToCheckout}
-              style={{
-                width: '100%',
-                height: '48px',
-                backgroundColor: '#FF7200',
-                backgroundImage: 'linear-gradient(135deg, #FF7200 0%, #FF5500 100%)',
-                border: 'none',
-                borderRadius: '9999px',
-                color: '#FFFFFF',
-                fontSize: '15px',
-                fontWeight: 800,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: '0 8px 24px rgba(255, 114, 0, 0.45)',
-                transition: 'transform 0.15s ease'
-              }}
-              onMouseDown={(e) => (e.currentTarget.style.transform = 'scale(0.98)')}
-              onMouseUp={(e) => (e.currentTarget.style.transform = 'scale(1)')}
-            >
-              Checkout
+            <button type="button" className="zcart-checkout-btn" onClick={handleProceedToCheckout}>
+              <span>Proceed to Checkout • {formatCur(total)}</span>
+              <ArrowRight size={17} />
             </button>
           </div>
         )}

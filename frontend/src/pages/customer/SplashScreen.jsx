@@ -1,90 +1,89 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Flame, Sparkles } from 'lucide-react';
 
-const SplashScreen = () => {
+const SplashScreen = ({ onComplete }) => {
   const navigate = useNavigate();
+  const [zooming, setZooming] = useState(false);
+
+  const handleFinish = () => {
+    if (zooming) return;
+    sessionStorage.setItem('tqb_splash_seen', 'true');
+    setZooming(true);
+    setTimeout(() => {
+      if (onComplete) {
+        onComplete();
+      } else {
+        const hasOnboarded = localStorage.getItem('quickbite_has_onboarded');
+        navigate(hasOnboarded ? '/' : '/onboarding', { replace: true });
+      }
+    }, 620);
+  };
 
   useEffect(() => {
-    // Automatically transition to home or onboarding after 2.8 seconds
-    const timer = setTimeout(() => {
-      const hasOnboarded = localStorage.getItem('quickbite_has_onboarded');
-      if (hasOnboarded) {
-        navigate('/');
-      } else {
-        navigate('/onboarding');
-      }
-    }, 2800);
-
+    const timer = setTimeout(handleFinish, 1850);
     return () => clearTimeout(timer);
-  }, [navigate]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div
-      onClick={() => navigate('/')}
-      style={{
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        backgroundColor: '#111111',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 99999,
-        cursor: 'pointer'
+      className={`tqb-splash ${zooming ? 'tqb-splash--zoom' : ''}`}
+      onClick={handleFinish}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') handleFinish();
       }}
+      aria-label="Skip splash screen"
     >
-      <div
-        className="pulse-glow"
-        style={{
-          width: '90px',
-          height: '90px',
-          borderRadius: '24px',
-          background: 'linear-gradient(135deg, #FF7900 0%, #FF5A00 100%)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          boxShadow: '0 10px 30px rgba(255, 121, 0, 0.5)',
-          marginBottom: '20px'
-        }}
-      >
-        <Flame size={48} color="#FFFFFF" />
+      {/* Decorative corner street-food accents */}
+      <img
+        src="https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=400&q=80"
+        alt=""
+        className="tqb-splash__corner tqb-splash__corner--tl"
+      />
+      <img
+        src="https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?auto=format&fit=crop&w=400&q=80"
+        alt=""
+        className="tqb-splash__corner tqb-splash__corner--tr"
+      />
+      <img
+        src="https://images.unsplash.com/photo-1612929633738-8fe44f7ec841?auto=format&fit=crop&w=400&q=80"
+        alt=""
+        className="tqb-splash__corner tqb-splash__corner--bl"
+      />
+      <img
+        src="https://images.unsplash.com/photo-1606491956689-2ea866880c84?auto=format&fit=crop&w=400&q=80"
+        alt=""
+        className="tqb-splash__corner tqb-splash__corner--br"
+      />
+
+      <div className="tqb-splash__center">
+        <div className="tqb-splash__aura" />
+        <div className="tqb-splash__logo-card">
+          <img
+            src="/thequickbites-logo.png"
+            alt="TheQuickBites"
+            className="tqb-splash__logo-img"
+          />
+        </div>
+
+        <p className="tqb-splash__tagline">
+          STREET FOOD • LOCAL STALLS • INSTANT HAPPINESS
+        </p>
+
+        <div className="tqb-splash__mood">
+          <span>Good Food,</span>
+          <span className="tqb-splash__mood-accent">Good Mood</span>
+        </div>
       </div>
 
-      <h1
-        style={{
-          fontSize: '36px',
-          fontWeight: 900,
-          margin: 0,
-          letterSpacing: '-1px',
-          color: '#FFFFFF'
-        }}
-      >
-        Quick<span style={{ color: '#FF7900' }}>Bite</span>
-      </h1>
-
-      <span
-        style={{
-          fontSize: '13px',
-          fontWeight: 700,
-          letterSpacing: '0.12em',
-          textTransform: 'uppercase',
-          color: '#FF7900',
-          marginTop: '8px',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '6px'
-        }}
-      >
-        <Sparkles size={14} /> Khaao Pio Moj Karo
-      </span>
-
-      <span style={{ position: 'absolute', bottom: '30px', fontSize: '11px', color: '#555' }}>
-        Tap anywhere to skip • Initializing QuickBite platform...
-      </span>
+      <div className="tqb-splash__footer">
+        <div className="tqb-splash__progress-track">
+          <div className="tqb-splash__progress-fill" />
+        </div>
+        <span className="tqb-splash__hint">Fresh from nearby local stalls • Tap to continue</span>
+      </div>
     </div>
   );
 };

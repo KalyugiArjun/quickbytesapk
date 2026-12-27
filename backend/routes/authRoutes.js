@@ -2,24 +2,39 @@ import express from 'express';
 import {
   register,
   login,
+  sendLoginOtp,
+  verifyLoginOtp,
+  googleLogin,
   getMe,
   updateProfile,
   changePassword,
   addAddress,
+  setDefaultAddress,
   deleteAddress,
-  forgotPassword
+  topupWallet,
+  submitFeedback,
+  forgotPassword,
+  resetPassword
 } from '../controllers/authController.js';
-import { protect } from '../middleware/auth.js';
+import { protect, authorize } from '../middleware/auth.js';
+import { authRateLimiter } from '../middleware/security.js';
 
 const router = express.Router();
 
-router.post('/register', register);
-router.post('/login', login);
-router.post('/forgot-password', forgotPassword);
+router.post('/register', authRateLimiter, register);
+router.post('/login', authRateLimiter, login);
+router.post('/login-otp/send', authRateLimiter, sendLoginOtp);
+router.post('/login-otp/verify', authRateLimiter, verifyLoginOtp);
+router.post('/google', authRateLimiter, googleLogin);
+router.post('/forgot-password', authRateLimiter, forgotPassword);
+router.put('/reset-password/:token', authRateLimiter, resetPassword);
 router.get('/me', protect, getMe);
 router.put('/profile', protect, updateProfile);
 router.put('/change-password', protect, changePassword);
 router.post('/address', protect, addAddress);
+router.patch('/address/:addressId/default', protect, setDefaultAddress);
 router.delete('/address/:addressId', protect, deleteAddress);
+router.post('/wallet/topup', protect, authorize('admin'), topupWallet);
+router.post('/feedback', protect, submitFeedback);
 
 export default router;

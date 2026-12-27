@@ -1,371 +1,619 @@
-import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
-  DollarSign,
+  IndianRupee,
   ShoppingBag,
   Clock,
   Star,
   UtensilsCrossed,
-  ArrowUpRight,
   TrendingUp,
-  Power
+  Power,
+  Sparkles,
+  Store,
+  Leaf,
+  Edit3,
+  ChevronRight,
+  MapPin,
+  LogOut,
+  RefreshCw,
+  Tag,
+  Wallet,
+  ClipboardList,
+  Plus,
+  Trash2
 } from 'lucide-react';
 import api from '../../services/api';
 import Badge from '../../components/common/Badge';
 import Button from '../../components/common/Button';
+import Modal from '../../components/common/Modal';
+import RestaurantCard from '../../components/common/RestaurantCard';
 import { Skeleton } from '../../components/common/Skeleton';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
+import { useLiveOrders } from '../../context/LiveOrderContext';
+import { playSingleVendorAlertBurst } from '../../utils/soundAlerts';
 
 const VendorDashboard = () => {
   const { showToast } = useToast();
+  const { logout } = useAuth();
+  const { handleAcceptAndPrepare, handleRejectOrder } = useLiveOrders() || {};
+  const navigate = useNavigate();
+
   const [analytics, setAnalytics] = useState(null);
   const [restaurant, setRestaurant] = useState(null);
   const [orders, setOrders] = useState([]);
+  const [coupons, setCoupons] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [togglingStatus, setTogglingStatus] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [togglingField, setTogglingField] = useState('');
 
-  const fetchDashboardData = async () => {
+  // Stall Promo Coupon Modal
+  const [isCouponModalOpen, setIsCouponModalOpen] = useState(false);
+  const [cCode, setCCode] = useState('');
+  const [cType, setCType] = useState('flat');
+  const [cValue, setCValue] = useState('25');
+  const [cMinOrder, setCMinOrder] = useState('99');
+  const [savingCoupon, setSavingCoupon] = useState(false);
+
+  const fetchDashboardData = useCallback(async (isManual = false) => {
+    if (isManual) setRefreshing(true);
     try {
-      const [resAnalytics, resRest, resOrders] = await Promise.all([
+      const [resAnalytics, resRest, resOrders, resCoupons] = await Promise.all([
         api.get('/analytics/vendor'),
         api.get('/restaurants/vendor/me'),
-        api.get('/orders/vendor/orders')
+        api.get('/orders/vendor/orders'),
+        api.get('/coupons/vendor/my')
       ]);
 
-      if (resAnalytics.data.success) setAnalytics(resAnalytics.data);
-      if (resRest.data.success) setRestaurant(resRest.data.restaurant);
-      if (resOrders.data.success) setOrders(resOrders.data.orders);
+      if (resAnalytics.data?.success) setAnalytics(resAnalytics.data);
+      if (resRest.data?.success) setRestaurant(resRest.data.restaurant);
+      if (resOrders.data?.success) setOrders(resOrders.data.orders || []);
+      if (resCoupons.data?.success) setCoupons(resCoupons.data.coupons || []);
     } catch (err) {
       console.error('Failed to load vendor dashboard:', err);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchDashboardData();
-  }, []);
+    const onLiveUpdate = () => fetchDashboardData(false);
+    window.addEventListener('tqb:order-update', onLiveUpdate);
+    const timer = setInterval(() => fetchDashboardData(false), 12000);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('tqb:order-update', onLiveUpdate);
+    };
+  }, [fetchDashboardData]);
 
-  const handleToggleKitchenStatus = async () => {
+  const handleToggleSetting = async (field, label) => {
     if (!restaurant) return;
-    setTogglingStatus(true);
+    setTogglingField(field);
     try {
-      const newStatus = !restaurant.isOpen;
-      const res = await api.put('/restaurants/vendor/me', { isOpen: newStatus });
-      if (res.data.success) {
+      const nextVal = !restaurant[field];
+      const res = await api.put('/restaurants/vendor/me', { [field]: nextVal });
+      if (res.data?.success) {
         setRestaurant(res.data.restaurant);
-        showToast(
-          `Kitchen is now ${newStatus ? 'OPEN and accepting orders!' : 'CLOSED for today.'}`,
-          newStatus ? 'success' : 'info'
-        );
+        showToast(`${label} ${nextVal ? 'ON' : 'OFF'}`, nextVal ? 'success' : 'info');
       }
-    } catch (err) {
-      showToast('Failed to update kitchen status', 'error');
+    } catch {
+      showToast(`Failed to update ${label}`, 'error');
     } finally {
-      setTogglingStatus(false);
+      setTogglingField('');
     }
   };
 
   const handleQuickStatusUpdate = async (orderId, newStatus) => {
     try {
       const res = await api.patch(`/orders/${orderId}/status`, { status: newStatus });
-      if (res.data.success) {
+      if (res.data?.success) {
         showToast(`Order updated to ${newStatus.replace('_', ' ')}`, 'success');
-        fetchDashboardData();
+        fetchDashboardData(false);
+      }
+    } catch {
+      showToast('Failed to update status', 'error');
+    }
+  };
+
+  const handleCreateCoupon = async (e) => {
+    e.preventDefault();
+    if (!cCode.trim() || !cValue) return;
+    setSavingCoupon(true);
+    try {
+      const res = await api.post('/coupons/vendor', {
+        code: cCode.trim().toUpperCase(),
+        discountType: cType,
+        discountValue: Number(cValue),
+        minOrderValue: Number(cMinOrder) || 0
+      });
+      if (res.data?.success) {
+        showToast(res.data.message || 'Stall promo code created!', 'success');
+        setCCode('');
+        setIsCouponModalOpen(false);
+        fetchDashboardData(false);
       }
     } catch (err) {
-      showToast('Failed to update status', 'error');
+      showToast(err.response?.data?.message || 'Could not create promo code', 'error');
+    } finally {
+      setSavingCoupon(false);
+    }
+  };
+
+  const handleDeleteCoupon = async (id) => {
+    try {
+      const res = await api.delete(`/coupons/vendor/${id}`);
+      if (res.data?.success) {
+        setCoupons((prev) => prev.filter((c) => c._id !== id));
+        showToast('Promo code deleted', 'info');
+      }
+    } catch {
+      showToast('Could not delete promo code', 'error');
     }
   };
 
   if (loading) {
     return (
-      <div style={{ padding: '30px' }}>
-        <Skeleton height="100px" borderRadius="12px" style={{ marginBottom: '20px' }} />
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', marginBottom: '20px' }}>
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} height="120px" borderRadius="12px" />
-          ))}
+      <div className="zsubpage">
+        <div className="zprof-mobile-bar">
+          <span className="zvendor-bar-slot" />
+          <span className="zprof-mobile-title">
+            Vendor <span className="zprof-title-accent">Studio</span>
+          </span>
+          <span className="zvendor-bar-slot" />
+        </div>
+        <div className="container zsubpage-container">
+          <Skeleton height="130px" borderRadius="18px" />
+          <Skeleton height="180px" borderRadius="18px" />
         </div>
       </div>
     );
   }
 
   const activeOrders = orders.filter((o) => !['delivered', 'cancelled'].includes(o.orderStatus));
+  const stats = analytics?.stats || {};
+  const formatCur = (val) => `₹${Math.round(Number(val || 0)).toLocaleString('en-IN')}`;
+  const dailyRev = analytics?.dailyRevenue || [];
+  const maxDayRev = Math.max(1, ...dailyRev.map((d) => d.revenue || 0));
 
   return (
-    <div style={{ padding: '30px 24px', maxWidth: '1240px', margin: '0 auto' }}>
-      {/* Top Welcome & Kitchen Status Toggle Banner */}
-      <div
-        style={{
-          backgroundColor: '#1A1A1A',
-          border: '1px solid rgba(255, 255, 255, 0.08)',
-          borderRadius: '24px',
-          padding: '24px 28px',
-          marginBottom: '28px',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '20px',
-          boxShadow: '0 8px 24px rgba(0, 0, 0, 0.5)'
-        }}
-      >
-        <div>
-          <span style={{ fontSize: '11px', backgroundColor: 'rgba(255, 114, 0, 0.15)', color: '#FF7200', padding: '3px 10px', borderRadius: '9999px', fontWeight: 800 }}>
-            VENDOR CONTROL PANEL
-          </span>
-          <h1 style={{ fontSize: '26px', fontWeight: 800, margin: '6px 0 2px 0', color: '#FFFFFF' }}>
-            {restaurant?.name || 'Crust & Craft Kitchen'}
-          </h1>
-          <p style={{ margin: 0, fontSize: '13px', color: '#9E9E9E' }}>
-            Live kitchen dispatch, incoming food tickets, and customer reviews.
-          </p>
-        </div>
-
-        {/* Toggle Kitchen Open / Closed */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: '14px', fontWeight: 800, color: restaurant?.isOpen ? '#22C55E' : '#EF4444' }}>
-              {restaurant?.isOpen ? '● Kitchen Online' : '○ Kitchen Closed'}
-            </div>
-            <div style={{ fontSize: '11px', color: '#8E8E93' }}>
-              {restaurant?.isOpen ? 'Receiving customer orders' : 'Not taking orders'}
-            </div>
-          </div>
-          <Button
-            variant={restaurant?.isOpen ? 'danger' : 'success'}
-            size="sm"
-            onClick={handleToggleKitchenStatus}
-            loading={togglingStatus}
-            icon={Power}
-          >
-            {restaurant?.isOpen ? 'Close Kitchen' : 'Open Kitchen'}
-          </Button>
-        </div>
-      </div>
-
-      {/* KPI Stats Grid */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-          gap: '16px',
-          marginBottom: '28px'
-        }}
-      >
-        {/* Revenue */}
-        <div style={{ backgroundColor: '#1A1A1A', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '20px', padding: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-            <span style={{ fontSize: '12px', color: '#9E9E9E', fontWeight: 600 }}>Total Revenue</span>
-            <div style={{ width: '34px', height: '34px', borderRadius: '10px', backgroundColor: 'rgba(34, 197, 94, 0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#22C55E' }}>
-              <DollarSign size={18} />
-            </div>
-          </div>
-          <div style={{ fontSize: '24px', fontWeight: 900, color: '#FFFFFF' }}>
-            ₹{analytics?.stats?.totalRevenue?.toFixed(2) || '48,250.00'}
-          </div>
-          <span style={{ fontSize: '11px', color: '#22C55E', fontWeight: 700 }}>100% Verified Settled</span>
-        </div>
-
-        {/* Total Orders */}
-        <div style={{ backgroundColor: '#1A1A1A', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '20px', padding: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-            <span style={{ fontSize: '12px', color: '#9E9E9E', fontWeight: 600 }}>Total Orders</span>
-            <div style={{ width: '34px', height: '34px', borderRadius: '10px', backgroundColor: 'rgba(255, 114, 0, 0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#FF7200' }}>
-              <ShoppingBag size={18} />
-            </div>
-          </div>
-          <div style={{ fontSize: '24px', fontWeight: 900, color: '#FFFFFF' }}>
-            {analytics?.stats?.totalOrders || orders.length || 24}
-          </div>
-          <span style={{ fontSize: '11px', color: '#FF7200', fontWeight: 700 }}>
-            {activeOrders.length || 3} live in kitchen
-          </span>
-        </div>
-
-        {/* Menu Items */}
-        <div style={{ backgroundColor: '#1A1A1A', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '20px', padding: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-            <span style={{ fontSize: '12px', color: '#9E9E9E', fontWeight: 600 }}>Menu Items</span>
-            <div style={{ width: '34px', height: '34px', borderRadius: '10px', backgroundColor: 'rgba(59, 130, 246, 0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#3B82F6' }}>
-              <UtensilsCrossed size={18} />
-            </div>
-          </div>
-          <div style={{ fontSize: '24px', fontWeight: 900, color: '#FFFFFF' }}>
-            {analytics?.stats?.totalMenuItems || 16}
-          </div>
-          <Link to="/vendor/menu" style={{ fontSize: '11px', color: '#3B82F6', fontWeight: 700 }}>
-            Manage Catalog →
-          </Link>
-        </div>
-
-        {/* Rating */}
-        <div style={{ backgroundColor: '#1A1A1A', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '20px', padding: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-            <span style={{ fontSize: '12px', color: '#9E9E9E', fontWeight: 600 }}>Kitchen Rating</span>
-            <div style={{ width: '34px', height: '34px', borderRadius: '10px', backgroundColor: 'rgba(234, 179, 8, 0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#EAB308' }}>
-              <Star size={18} />
-            </div>
-          </div>
-          <div style={{ fontSize: '24px', fontWeight: 900, color: '#FFFFFF' }}>
-            {restaurant?.rating || 4.9} / 5.0
-          </div>
-          <Link to="/vendor/reviews" style={{ fontSize: '11px', color: '#EAB308', fontWeight: 700 }}>
-            {restaurant?.totalReviews || 230} reviews →
-          </Link>
-        </div>
-      </div>
-
-      {/* Active Orders Pipeline */}
-      <div
-        style={{
-          backgroundColor: '#1C1C1C',
-          border: '1px solid #333333',
-          borderRadius: '16px',
-          padding: '24px',
-          marginBottom: '30px'
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Clock size={20} color="#FF7900" />
-            <h3 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>
-              Live Kitchen Tickets ({activeOrders.length})
-            </h3>
-          </div>
-          <Link to="/vendor/orders" style={{ fontSize: '13px', color: '#FF7900', fontWeight: 600 }}>
-            View Full Pipeline →
-          </Link>
-        </div>
-
-        {activeOrders.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '40px 20px', color: '#A3A3A3' }}>
-            No active orders waiting in kitchen right now. Ready for new customers!
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {activeOrders.slice(0, 5).map((order) => (
-              <div
-                key={order._id}
-                style={{
-                  backgroundColor: '#242424',
-                  border: '1px solid #333333',
-                  borderRadius: '10px',
-                  padding: '16px 20px',
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '16px'
-                }}
-              >
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
-                    <span style={{ fontSize: '15px', fontWeight: 700, color: '#FFFFFF' }}>
-                      #{order.orderNumber}
-                    </span>
-                    <Badge variant={order.orderStatus}>{order.orderStatus.replace('_', ' ')}</Badge>
-                    <span style={{ fontSize: '12px', color: '#A3A3A3' }}>
-                      {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: '13px', color: '#E5E5E5' }}>
-                    {order.items.map((i) => `${i.name} (×${i.quantity})`).join(', ')}
-                  </div>
-                  <div style={{ fontSize: '12px', color: '#A3A3A3', marginTop: '4px' }}>
-                    Customer: {order.customerId?.name || 'Customer'} • {order.customerId?.phone}
-                  </div>
-                </div>
-
-                {/* Status action buttons */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  {order.orderStatus === 'placed' && (
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={() => handleQuickStatusUpdate(order._id, 'confirmed')}
-                    >
-                      Accept Order
-                    </Button>
-                  )}
-                  {order.orderStatus === 'confirmed' && (
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={() => handleQuickStatusUpdate(order._id, 'preparing')}
-                    >
-                      Start Cooking
-                    </Button>
-                  )}
-                  {order.orderStatus === 'preparing' && (
-                    <Button
-                      variant="success"
-                      size="sm"
-                      onClick={() => handleQuickStatusUpdate(order._id, 'out_for_delivery')}
-                    >
-                      Dispatch with Driver
-                    </Button>
-                  )}
-                  {order.orderStatus === 'out_for_delivery' && (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => handleQuickStatusUpdate(order._id, 'delivered')}
-                    >
-                      Mark Delivered
-                    </Button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Popular Dishes / Daily Sales Breakdown */}
-      {analytics?.popularDishes && analytics.popularDishes.length > 0 && (
-        <div
-          style={{
-            backgroundColor: '#1C1C1C',
-            border: '1px solid #333333',
-            borderRadius: '16px',
-            padding: '24px'
-          }}
+    <div className="zsubpage zsub-fade-enter zvendor-page">
+      {/* Symmetric Mobile Sticky Top Header */}
+      <div className="zprof-mobile-bar">
+        <button
+          type="button"
+          className="zprof-back-btn"
+          onClick={() => fetchDashboardData(true)}
+          aria-label="Refresh dashboard"
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '18px' }}>
-            <TrendingUp size={20} color="#FF7900" />
-            <h3 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>
-              Top Selling Dishes
-            </h3>
+          <RefreshCw size={16} className={refreshing ? 'qb-spin' : ''} />
+        </button>
+
+        <h1 className="zprof-mobile-title">
+          Vendor <span className="zprof-title-accent">Studio</span>
+        </h1>
+
+        <button
+          type="button"
+          className="zvendor-logout-pill"
+          onClick={() => {
+            logout();
+            navigate('/login');
+          }}
+          aria-label="Log out"
+        >
+          <LogOut size={16} />
+        </button>
+      </div>
+
+      <div className="container zsubpage-container home-stagger-grid">
+        {/* Hero Forest-Green Stall Status Banner */}
+        <section className="zsub-banner zsub-banner--pop">
+          <div className="zvendor-hero-top">
+            <div className="zvendor-hero-id">
+              <img
+                src={restaurant?.logo || '/vendors/vendor-1.jpg'}
+                alt={restaurant?.name}
+                className="zvendor-hero-avatar"
+                onError={(e) => {
+                  e.currentTarget.src = '/vendors/vendor-1.jpg';
+                }}
+              />
+              <div className="zvendor-hero-titles">
+                <span className="zvendor-kicker">
+                  <Sparkles size={11} /> LIVE STALL CONTROL
+                </span>
+                <h2>{restaurant?.name || 'Your Street Food Stall'}</h2>
+                <p>
+                  <MapPin size={12} />
+                  <span>{restaurant?.address?.street || 'Location not set'}</span>
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleToggleSetting('isOpen', 'Stall Status')}
+              disabled={togglingField === 'isOpen'}
+              className={`zvendor-status-toggle ${
+                restaurant?.isOpen ? 'zvendor-status-toggle--open' : 'zvendor-status-toggle--closed'
+              }`}
+            >
+              <Power size={14} />
+              <span>{restaurant?.isOpen ? 'OPEN' : 'CLOSED'}</span>
+            </button>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
-            {analytics.popularDishes.map((dish, i) => (
-              <div
-                key={i}
-                style={{
-                  backgroundColor: '#242424',
-                  border: '1px solid #333333',
-                  borderRadius: '10px',
-                  padding: '14px',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center'
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>{dish.name}</div>
-                  <div style={{ fontSize: '11px', color: '#A3A3A3' }}>{dish.count} orders fulfilled</div>
-                </div>
-                <div style={{ fontSize: '14px', fontWeight: 800, color: '#22C55E' }}>
-                  ₹{dish.revenue.toFixed(0)}
-                </div>
-              </div>
-            ))}
+          {/* 1-Tap Quick HomePage Visibility Switches */}
+          <div className="zvendor-quick-switches">
+            <button
+              type="button"
+              onClick={() => handleToggleSetting('isPureVeg', 'Pure Veg Tag')}
+              disabled={togglingField === 'isPureVeg'}
+              className={`zvendor-chip-toggle ${restaurant?.isPureVeg ? 'zvendor-chip-toggle--on' : ''}`}
+            >
+              <Leaf size={13} />
+              <span>Veg: {restaurant?.isPureVeg ? 'ON' : 'OFF'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleToggleSetting('isFeatured', 'HomePage Spotlight')}
+              disabled={togglingField === 'isFeatured'}
+              className={`zvendor-chip-toggle ${restaurant?.isFeatured ? 'zvendor-chip-toggle--on' : ''}`}
+            >
+              <Sparkles size={13} />
+              <span>Featured: {restaurant?.isFeatured ? 'ON' : 'OFF'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                playSingleVendorAlertBurst();
+                showToast('Order alert ringtone active!', 'success');
+              }}
+              className="zvendor-chip-toggle zvendor-chip-toggle--on"
+            >
+              <span>Test Ring</span>
+            </button>
+
+            <Link to="/vendor/settings" className="zvendor-edit-banner-btn">
+              <Edit3 size={13} />
+              <span>Edit Stall</span>
+            </Link>
           </div>
+        </section>
+
+        {/* Quick Tools 2x3 Navigation Grid */}
+        <section className="zvendor-tools-grid">
+          <Link to="/vendor/orders" className="zvendor-tool-tile">
+            <span className="zvendor-tool-icon zvendor-kpi-icon--orange">
+              <ClipboardList size={18} />
+            </span>
+            <strong>Orders</strong>
+            <small>{activeOrders.length} active</small>
+          </Link>
+
+          <Link to="/vendor/menu" className="zvendor-tool-tile">
+            <span className="zvendor-tool-icon zvendor-kpi-icon--green">
+              <UtensilsCrossed size={18} />
+            </span>
+            <strong>Menu</strong>
+            <small>{stats.totalMenuItems ?? 0} dishes</small>
+          </Link>
+
+          <button
+            type="button"
+            className="zvendor-tool-tile"
+            onClick={() => setIsCouponModalOpen(true)}
+          >
+            <span className="zvendor-tool-icon zvendor-kpi-icon--orange">
+              <Tag size={18} />
+            </span>
+            <strong>Offers</strong>
+            <small>{coupons.length} codes</small>
+          </button>
+
+          <Link to="/vendor/earnings" className="zvendor-tool-tile">
+            <span className="zvendor-tool-icon zvendor-kpi-icon--green">
+              <Wallet size={18} />
+            </span>
+            <strong>Earnings</strong>
+            <small>{formatCur(stats.availableBalance || 0)}</small>
+          </Link>
+
+          <Link to="/vendor/reviews" className="zvendor-tool-tile">
+            <span className="zvendor-tool-icon zvendor-kpi-icon--orange">
+              <Star size={18} />
+            </span>
+            <strong>Reviews</strong>
+            <small>{restaurant?.rating || 4.8} ★</small>
+          </Link>
+
+          <Link to="/vendor/settings" className="zvendor-tool-tile">
+            <span className="zvendor-tool-icon zvendor-kpi-icon--green">
+              <Store size={18} />
+            </span>
+            <strong>Stall Setup</strong>
+            <small>Photo &amp; Price</small>
+          </Link>
+        </section>
+
+        {/* Live KPI Grid (100% Real MongoDB Stats) */}
+        <section className="zvendor-kpi-grid">
+          <div className="zvendor-kpi-card">
+            <div className="zvendor-kpi-top">
+              <span className="zvendor-kpi-icon zvendor-kpi-icon--green">
+                <IndianRupee size={17} />
+              </span>
+              <span className="zvendor-kpi-label">Net Revenue</span>
+            </div>
+            <strong className="zvendor-kpi-value">{formatCur(stats.netEarnings ?? stats.totalRevenue ?? 0)}</strong>
+            <small>Gross: {formatCur(stats.totalRevenue || 0)}</small>
+          </div>
+
+          <div className="zvendor-kpi-card">
+            <div className="zvendor-kpi-top">
+              <span className="zvendor-kpi-icon zvendor-kpi-icon--orange">
+                <ShoppingBag size={17} />
+              </span>
+              <span className="zvendor-kpi-label">Total Orders</span>
+            </div>
+            <strong className="zvendor-kpi-value">{stats.totalOrders ?? orders.length}</strong>
+            <small>{stats.completedOrdersCount ?? 0} delivered</small>
+          </div>
+        </section>
+
+        {/* Live HomePage Stall Preview */}
+        <section className="zvendor-section-card">
+          <div className="zvendor-section-head">
+            <div>
+              <h3>HomePage Live Preview</h3>
+              <p>Aapka stall HomePage par customers ko bilkul aisa dikhega</p>
+            </div>
+            <Link to="/vendor/settings" className="zvendor-pill-link">
+              Customize <ChevronRight size={14} />
+            </Link>
+          </div>
+
+          <div className="zvendor-preview-wrap">
+            <RestaurantCard restaurant={restaurant} />
+          </div>
+        </section>
+
+        {/* Active Kitchen Tickets */}
+        <section className="zvendor-section-card">
+          <div className="zvendor-section-head">
+            <div className="zvendor-head-title">
+              <Clock size={18} color="#FF8A00" />
+              <h3>Live Kitchen Tickets ({activeOrders.length})</h3>
+            </div>
+            <Link to="/vendor/orders" className="zvendor-pill-link">
+              All Orders <ChevronRight size={14} />
+            </Link>
+          </div>
+
+          {activeOrders.length === 0 ? (
+            <div className="zvendor-empty-inline">
+              Abhi koi active order pending nahi hai. Naye orders aate hi yahan turant dikhenge!
+            </div>
+          ) : (
+            <div className="zvendor-tickets-list">
+              {activeOrders.slice(0, 5).map((order) => (
+                <div key={order._id} className="zvendor-ticket-row">
+                  <div className="zvendor-ticket-info">
+                    <div className="zvendor-ticket-top">
+                      <strong>#{order.orderNumber}</strong>
+                      <Badge variant={order.orderStatus}>{order.orderStatus.replace('_', ' ')}</Badge>
+                      <span>
+                        {new Date(order.createdAt).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit'
+                        })}
+                      </span>
+                    </div>
+                    <p className="zvendor-ticket-items">
+                      {order.items.map((i) => `${i.name} × ${i.quantity}`).join(', ')}
+                    </p>
+                    <small className="zvendor-ticket-meta">
+                      {order.customerId?.name || 'Customer'} • {formatCur(order.totalAmount)} ({order.paymentMethod})
+                    </small>
+                  </div>
+
+                  <div className="zvendor-ticket-actions">
+                    {order.orderStatus === 'placed' && (
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          onClick={() => handleRejectOrder && handleRejectOrder(order)}
+                        >
+                          Reject
+                        </Button>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={() => handleAcceptAndPrepare && handleAcceptAndPrepare(order)}
+                        >
+                          Accept
+                        </Button>
+                      </div>
+                    )}
+                    {order.orderStatus === 'confirmed' && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => handleQuickStatusUpdate(order._id, 'preparing')}
+                      >
+                        Start Prep
+                      </Button>
+                    )}
+                    {order.orderStatus === 'preparing' && (
+                      <Button
+                        variant="success"
+                        size="sm"
+                        onClick={() => handleQuickStatusUpdate(order._id, 'out_for_delivery')}
+                      >
+                        Dispatch
+                      </Button>
+                    )}
+                    {order.orderStatus === 'out_for_delivery' && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => handleQuickStatusUpdate(order._id, 'delivered')}
+                      >
+                        Delivered
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Real 7-Day Revenue & Top Selling Dishes */}
+        <div className="zvendor-two-col">
+          <section className="zvendor-section-card">
+            <div className="zvendor-head-title">
+              <TrendingUp size={18} color="#123524" />
+              <h3>Last 7 Days Sales</h3>
+            </div>
+            <div className="zvendor-bars-row">
+              {dailyRev.map((d, i) => {
+                const pct = d.revenue > 0 ? Math.max(14, Math.round((d.revenue / maxDayRev) * 100)) : 8;
+                return (
+                  <div key={i} className="zvendor-bar-col">
+                    <span className="zvendor-bar-amt">{d.revenue > 0 ? `₹${d.revenue}` : '₹0'}</span>
+                    <div className="zvendor-bar-track">
+                      <div className="zvendor-bar-fill" style={{ height: `${pct}%` }} />
+                    </div>
+                    <span className="zvendor-bar-day">{d.day}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="zvendor-section-card">
+            <div className="zvendor-head-title">
+              <UtensilsCrossed size={18} color="#FF8A00" />
+              <h3>Top Selling Dishes</h3>
+            </div>
+            {!analytics?.popularDishes?.length ? (
+              <div className="zvendor-empty-inline">
+                Orders aane par aapki best-selling dishes yahan auto-rank hongi.
+              </div>
+            ) : (
+              <div className="zvendor-top-dishes">
+                {analytics.popularDishes.map((dish, idx) => (
+                  <div key={idx} className="zvendor-top-dish-row">
+                    <div>
+                      <strong>{dish.name}</strong>
+                      <span>{dish.count} plates sold</span>
+                    </div>
+                    <strong>{formatCur(dish.revenue)}</strong>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
-      )}
+      </div>
+
+      {/* Stall Offers & Promo Codes Modal */}
+      <Modal
+        isOpen={isCouponModalOpen}
+        onClose={() => setIsCouponModalOpen(false)}
+        title="Stall Promo Codes"
+      >
+        <div className="zprof-modal-form">
+          <form onSubmit={handleCreateCoupon} className="zvendor-modal-box">
+            <strong className="zvendor-modal-heading">
+              <Plus size={14} /> Create New Stall Offer Code
+            </strong>
+
+            <div className="qb-field">
+              <label className="qb-field__label">Coupon Code *</label>
+              <input
+                type="text"
+                required
+                value={cCode}
+                onChange={(e) => setCCode(e.target.value.toUpperCase().replace(/\s+/g, ''))}
+                placeholder="e.g. MOMO20 or CHAI25"
+                className="qb-field__input qb-field__input--plain"
+              />
+            </div>
+
+            <div className="zpartner-row-2">
+              <div className="qb-field">
+                <label className="qb-field__label">Discount Type</label>
+                <select
+                  value={cType}
+                  onChange={(e) => setCType(e.target.value)}
+                  className="qb-field__input qb-field__input--plain"
+                >
+                  <option value="flat">Flat ₹ OFF</option>
+                  <option value="percentage">% Percentage OFF</option>
+                </select>
+              </div>
+              <div className="qb-field">
+                <label className="qb-field__label">
+                  {cType === 'flat' ? 'Amount (₹) *' : 'Percent (%) *'}
+                </label>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  value={cValue}
+                  onChange={(e) => setCValue(e.target.value)}
+                  className="qb-field__input qb-field__input--plain"
+                />
+              </div>
+            </div>
+
+            <div className="qb-field">
+              <label className="qb-field__label">Min Order Value (₹)</label>
+              <input
+                type="number"
+                min={0}
+                value={cMinOrder}
+                onChange={(e) => setCMinOrder(e.target.value)}
+                className="qb-field__input qb-field__input--plain"
+              />
+            </div>
+
+            <Button type="submit" variant="primary" fullWidth loading={savingCoupon}>
+              Publish Promo Code Live
+            </Button>
+          </form>
+
+          {coupons.length === 0 ? (
+            <p className="zprof-modal-muted">No custom promo codes created for your stall yet.</p>
+          ) : (
+            <div className="zvendor-top-dishes">
+              {coupons.map((c) => (
+                <div key={c._id} className="zvendor-top-dish-row">
+                  <div>
+                    <strong>{c.code}</strong>
+                    <span>{c.description}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="zvendor-icon-btn zvendor-icon-btn--danger"
+                    onClick={() => handleDeleteCoupon(c._id)}
+                    aria-label="Delete promo"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 };

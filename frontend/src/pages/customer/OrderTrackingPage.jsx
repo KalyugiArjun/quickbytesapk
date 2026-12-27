@@ -1,33 +1,48 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
-  Clock,
+  ChevronLeft,
   Phone,
   MapPin,
   Bike,
   Receipt,
   RotateCcw,
   AlertOctagon,
+  Store,
   Sparkles
 } from 'lucide-react';
 import api from '../../services/api';
 import OrderStatusStepper from '../../components/common/OrderStatusStepper';
 import Badge from '../../components/common/Badge';
 import Button from '../../components/common/Button';
+import Modal from '../../components/common/Modal';
+import BottomNav from '../../components/common/BottomNav';
 import { Skeleton } from '../../components/common/Skeleton';
 import { useToast } from '../../context/ToastContext';
 
+const STATUS_HEADLINES = {
+  placed: 'Order received — waiting for stall confirmation',
+  confirmed: 'Vendor confirmed your order — prep starts now',
+  preparing: 'Freshly preparing your hot street food right now',
+  ready: 'Your order is packed and ready!',
+  out_for_delivery: 'Delivery partner is on the way with your order',
+  delivered: 'Delivered! Enjoy your hot street food',
+  cancelled: 'This order was cancelled'
+};
+
 const OrderTrackingPage = () => {
   const { id } = useParams();
+  const navigate = useNavigate();
   const { showToast } = useToast();
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [cancelling, setCancelling] = useState(false);
+  const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
 
   const fetchOrder = async () => {
     try {
       const res = await api.get(`/orders/${id}`);
-      if (res.data.success) {
+      if (res.data?.success) {
         setOrder(res.data.order);
       }
     } catch (err) {
@@ -39,23 +54,56 @@ const OrderTrackingPage = () => {
 
   useEffect(() => {
     fetchOrder();
-    // Auto refresh status every 8 seconds for live progress
+    const onLiveUpdate = (e) => {
+      const updated = e.detail?.order;
+      if (updated && updated._id === id) {
+        setOrder(updated);
+      } else {
+        fetchOrder();
+      }
+    };
+    window.addEventListener('tqb:order-update', onLiveUpdate);
     const interval = setInterval(fetchOrder, 8000);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('tqb:order-update', onLiveUpdate);
+    };
   }, [id]);
 
-  const handleCancelOrder = async () => {
-    const confirm = window.confirm('Are you sure you want to cancel this order?');
-    if (!confirm) return;
+  useEffect(() => {
+    const nodes = document.querySelectorAll('.zsubpage .home-reveal');
+    if (!nodes.length) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      nodes.forEach((el) => el.classList.add('home-reveal--visible'));
+      return;
+    }
 
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('home-reveal--visible');
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.01, rootMargin: '0px 0px 80px 0px' }
+    );
+
+    nodes.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [loading, order?._id]);
+
+  const handleConfirmCancelOrder = async () => {
     setCancelling(true);
     try {
       const res = await api.post(`/orders/${id}/cancel`, {
         reason: 'Customer requested cancellation from tracking page'
       });
-      if (res.data.success) {
+      if (res.data?.success) {
         showToast('Order cancelled.', 'info');
         setOrder(res.data.order);
+        setIsCancelModalOpen(false);
       }
     } catch (err) {
       showToast(err.response?.data?.message || 'Could not cancel order', 'error');
@@ -64,254 +112,318 @@ const OrderTrackingPage = () => {
     }
   };
 
+  const formatCur = (val) => `₹${Math.round(val || 0)}`;
+
   if (loading) {
     return (
-      <div className="container" style={{ padding: '40px 20px' }}>
-        <Skeleton height="80px" borderRadius="12px" style={{ marginBottom: '20px' }} />
-        <Skeleton height="240px" borderRadius="12px" />
+      <div className="zsubpage">
+        <div className="zprof-mobile-bar">
+          <button
+            type="button"
+            className="zprof-back-btn"
+            onClick={() => navigate('/orders')}
+            aria-label="Back to orders"
+          >
+            <ChevronLeft size={20} />
+          </button>
+          <h1 className="zprof-mobile-title">
+            Order <span className="zprof-title-accent">Status</span>
+          </h1>
+          <span className="zsubpage-count-pill">...</span>
+        </div>
+        <div className="container zsubpage-container">
+          <Skeleton height="120px" borderRadius="18px" style={{ marginBottom: '16px' }} />
+          <Skeleton height="220px" borderRadius="18px" />
+        </div>
+        <BottomNav />
       </div>
     );
   }
 
   if (!order) {
     return (
-      <div className="container" style={{ padding: '60px 20px', textAlign: 'center' }}>
-        <h2>Order not found</h2>
-        <Link to="/orders">
-          <Button variant="primary">View My Orders</Button>
-        </Link>
+      <div className="zsubpage">
+        <div className="zprof-mobile-bar">
+          <button
+            type="button"
+            className="zprof-back-btn"
+            onClick={() => navigate('/orders')}
+            aria-label="Back to orders"
+          >
+            <ChevronLeft size={20} />
+          </button>
+          <h1 className="zprof-mobile-title">
+            Order <span className="zprof-title-accent">Status</span>
+          </h1>
+          <span className="zsubpage-count-pill">0</span>
+        </div>
+        <div className="container zsubpage-container">
+          <div className="zsub-empty-card">
+            <div className="zsub-empty-card__icon">
+              <Receipt size={28} />
+            </div>
+            <h3 className="zsub-empty-card__title">Order not found</h3>
+            <p className="zsub-empty-card__desc">
+              We could not find details for this order ID. Check your full order history.
+            </p>
+            <Link to="/orders">
+              <Button variant="primary">View My Orders</Button>
+            </Link>
+          </div>
+        </div>
+        <BottomNav />
       </div>
     );
   }
 
   const canCancel = ['placed', 'confirmed'].includes(order.orderStatus);
+  const statusHeadline =
+    STATUS_HEADLINES[order.orderStatus] || 'Tracking your street-food order';
 
   return (
-    <div style={{ minHeight: '85vh', padding: '40px 0' }}>
-      <div className="container">
-        {/* Header Bar */}
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '16px',
-            marginBottom: '30px'
-          }}
+    <div className="zsubpage zsub-fade-enter">
+      {/* Unified Sticky Top Header */}
+      <div className="zprof-mobile-bar">
+        <button
+          type="button"
+          className="zprof-back-btn"
+          onClick={() => navigate('/orders')}
+          aria-label="Back to orders"
         >
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <h1 style={{ fontSize: '26px', fontWeight: 800, margin: 0 }}>
-                Order #{order.orderNumber}
-              </h1>
-              <Badge variant={order.orderStatus}>{order.orderStatus.replace('_', ' ')}</Badge>
-            </div>
-            <p style={{ color: '#A3A3A3', fontSize: '13px', margin: '4px 0 0 0' }}>
-              Placed on {new Date(order.createdAt).toLocaleString()}
-            </p>
-          </div>
+          <ChevronLeft size={20} />
+        </button>
 
-          <div style={{ display: 'flex', gap: '10px' }}>
-            {canCancel && (
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={handleCancelOrder}
-                loading={cancelling}
-                icon={AlertOctagon}
-              >
-                Cancel Order
-              </Button>
-            )}
-            <Link to="/restaurants">
-              <Button variant="outline" size="sm" icon={RotateCcw}>
-                Order Again
-              </Button>
-            </Link>
+        <h1 className="zprof-mobile-title">
+          Order <span className="zprof-title-accent">#{order.orderNumber}</span>
+        </h1>
+
+        <Badge variant={order.orderStatus}>
+          {order.orderStatus.replace('_', ' ')}
+        </Badge>
+      </div>
+
+      <div className="container zsubpage-container home-stagger-grid">
+        {/* Forest-Green Live Status Banner */}
+        <div className="zsub-banner zsub-banner--pop">
+          <div className="zsub-banner__row">
+            <span className="zsub-banner__icon">
+              <Sparkles size={16} />
+            </span>
+            <div className="zsub-banner__text">
+              <strong>{statusHeadline}</strong>
+              <span>Placed on {new Date(order.createdAt).toLocaleString()}</span>
+            </div>
           </div>
         </div>
 
-        {/* Live Stepper Tracker Card */}
-        <div
-          style={{
-            backgroundColor: '#1C1C1C',
-            border: '1px solid #333333',
-            borderRadius: '16px',
-            padding: '30px 24px',
-            marginBottom: '30px'
-          }}
-        >
-          <div style={{ textAlign: 'center', marginBottom: '20px' }}>
-            <span style={{ fontSize: '12px', color: '#FF7900', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-              LIVE ORDER STATUS
-            </span>
-            <h2 style={{ fontSize: '22px', fontWeight: 800, margin: '6px 0 0 0' }}>
-              {order.orderStatus === 'delivered'
-                ? 'Your Food Has Arrived! Khaao Pio Moj Karo! 🎉'
-                : order.orderStatus === 'out_for_delivery'
-                ? 'Driver is en route with your piping hot order 🛵'
-                : order.orderStatus === 'preparing'
-                ? 'The chef is preparing your meal in the kitchen 👨‍🍳'
-                : 'Order received and confirmed by kitchen ✨'}
-            </h2>
+        {/* Live Stepper Card */}
+        <div className="ztrack-card">
+          <div className="ztrack-card__top">
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '12px', fontWeight: 700, color: '#6B7280' }}>
+                  Order #{order.orderNumber}
+                </span>
+                <Badge variant={order.orderStatus}>
+                  {order.orderStatus.replace(/_/g, ' ')}
+                </Badge>
+              </div>
+              <h2 className="ztrack-title">{order.restaurantId?.name || 'Local Street Stall'}</h2>
+            </div>
+            <div className="ztrack-actions">
+              {canCancel && (
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => setIsCancelModalOpen(true)}
+                  loading={cancelling}
+                  icon={AlertOctagon}
+                >
+                  Cancel
+                </Button>
+              )}
+              <Link to="/restaurants">
+                <Button variant="outline" size="sm" icon={RotateCcw}>
+                  Order Again
+                </Button>
+              </Link>
+            </div>
           </div>
 
           <OrderStatusStepper currentStatus={order.orderStatus} />
         </div>
 
-        {/* Details Grid: Left Items + Right Delivery info */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-            gap: '24px'
-          }}
-        >
-          {/* Items & Bill */}
-          <div
-            style={{
-              backgroundColor: '#1C1C1C',
-              border: '1px solid #333333',
-              borderRadius: '14px',
-              padding: '24px'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '18px' }}>
-              <Receipt size={18} color="#FF7900" />
-              <h3 style={{ fontSize: '17px', fontWeight: 700, margin: 0 }}>
-                Order Summary ({order.items.length} items)
-              </h3>
+        <div className="ztrack-grid home-reveal">
+          {/* Order Items & Bill Summary */}
+          <div className="ztrack-card">
+            <div className="ztrack-section-head">
+              <Receipt size={17} color="#123524" />
+              <h3>Order Summary ({order.items.length} items)</h3>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '20px' }}>
+            <div className="ztrack-items-list">
               {order.items.map((item, idx) => (
-                <div key={idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '14px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div key={idx} className="ztrack-item-row">
+                  <div className="ztrack-item-row__left">
                     <img
-                      src={item.image || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=100&q=80'}
+                      src={
+                        item.image ||
+                        'https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=200&q=80'
+                      }
                       alt={item.name}
-                      style={{ width: '40px', height: '40px', borderRadius: '8px', objectFit: 'cover' }}
                     />
                     <div>
-                      <div style={{ fontWeight: 600, color: '#FFFFFF' }}>{item.name}</div>
-                      <div style={{ fontSize: '12px', color: '#A3A3A3' }}>Qty: {item.quantity}</div>
+                      <strong>{item.name}</strong>
+                      <span>Qty: {item.quantity}</span>
                     </div>
                   </div>
-                  <span style={{ fontWeight: 700, color: '#FF7900' }}>
-                    ₹{(item.price * item.quantity).toFixed(2)}
+                  <span className="ztrack-item-row__price">
+                    {formatCur(item.price * item.quantity)}
                   </span>
                 </div>
               ))}
             </div>
 
-            {/* Price breakdown */}
-            <div style={{ borderTop: '1px solid #2E2E2E', paddingTop: '14px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#A3A3A3' }}>
-                <span>Subtotal</span>
-                <span>₹{order.subtotal.toFixed(2)}</span>
+            <div className="ztrack-bill">
+              <div className="ztrack-bill__row">
+                <span>Item Total</span>
+                <span>{formatCur(order.subtotal)}</span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#A3A3A3' }}>
-                <span>Delivery Fee</span>
-                <span>₹{order.deliveryFee.toFixed(2)}</span>
+              <div className="ztrack-bill__row ztrack-bill__row--green">
+                <span>Extra &amp; Hidden Charges</span>
+                <span>₹0</span>
               </div>
-              {order.discount > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#22C55E' }}>
-                  <span>Coupon Discount ({order.appliedCoupon?.code})</span>
-                  <span>-₹{order.discount.toFixed(2)}</span>
+              {order.tax > 0 && (
+                <div className="ztrack-bill__row">
+                  <span>GST &amp; Platform Tax (5%)</span>
+                  <span>{formatCur(order.tax)}</span>
                 </div>
               )}
-              <div style={{ borderTop: '1px solid #333333', paddingTop: '8px', display: 'flex', justifyContent: 'space-between', fontSize: '16px', fontWeight: 800, color: '#FFFFFF' }}>
-                <span>Total Paid</span>
-                <span style={{ color: '#FF7900' }}>₹{order.totalAmount.toFixed(2)}</span>
+              {order.discount > 0 && (
+                <div className="ztrack-bill__row ztrack-bill__row--green">
+                  <span>Coupon Discount ({order.appliedCoupon?.code})</span>
+                  <span>-{formatCur(order.discount)}</span>
+                </div>
+              )}
+              <div className="ztrack-bill__total">
+                <span>Total ({order.paymentMethod})</span>
+                <strong>{formatCur(order.totalAmount)}</strong>
               </div>
             </div>
           </div>
 
-          {/* Restaurant & Driver info */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-            {/* Restaurant Card */}
-            <div
-              style={{
-                backgroundColor: '#1C1C1C',
-                border: '1px solid #333333',
-                borderRadius: '14px',
-                padding: '24px'
-              }}
-            >
-              <h4 style={{ fontSize: '15px', color: '#A3A3A3', margin: '0 0 12px 0' }}>RESTAURANT</h4>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          {/* Vendor & Delivery Info Column */}
+          <div className="ztrack-side-col">
+            <div className="ztrack-card">
+              <div className="ztrack-section-head">
+                <Store size={17} color="#123524" />
+                <h3>Street Food Vendor</h3>
+              </div>
+              <div className="ztrack-entity-row">
                 <img
-                  src={order.restaurantId?.logo || 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=100&q=80'}
-                  alt="Restaurant"
-                  style={{ width: '48px', height: '48px', borderRadius: '10px', objectFit: 'cover' }}
+                  src={
+                    order.restaurantId?.logo ||
+                    order.restaurantId?.bannerImage ||
+                    'https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=200&q=80'
+                  }
+                  alt={order.restaurantId?.name || 'Vendor'}
                 />
                 <div>
-                  <h3 style={{ fontSize: '16px', fontWeight: 700, margin: 0, color: '#FFFFFF' }}>
-                    {order.restaurantId?.name || 'QuickBite Partner Kitchen'}
-                  </h3>
-                  <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#A3A3A3' }}>
-                    {order.restaurantId?.phone || '+91 98200 11223'}
-                  </p>
+                  <strong>{order.restaurantId?.name || 'TheQuickBites Partner Stall'}</strong>
+                  <span>{order.restaurantId?.phone || 'Verified Street Stall'}</span>
                 </div>
               </div>
             </div>
 
-            {/* Delivery Driver */}
-            <div
-              style={{
-                backgroundColor: '#1C1C1C',
-                border: '1px solid #333333',
-                borderRadius: '14px',
-                padding: '24px'
-              }}
-            >
-              <h4 style={{ fontSize: '15px', color: '#A3A3A3', margin: '0 0 12px 0' }}>DELIVERY PARTNER</h4>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <div style={{ width: '44px', height: '44px', borderRadius: '50%', backgroundColor: '#242424', border: '1px solid #333333', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#FF7900' }}>
-                    <Bike size={22} />
-                  </div>
+            <div className="ztrack-card">
+              <div className="ztrack-section-head">
+                <Bike size={17} color="#FF8A00" />
+                <h3>Fulfillment &amp; Address</h3>
+              </div>
+
+              <div className="ztrack-driver-row">
+                <div className="ztrack-driver-left">
+                  <span className="ztrack-driver-avatar">
+                    <Bike size={20} />
+                  </span>
                   <div>
-                    <div style={{ fontSize: '15px', fontWeight: 700, color: '#FFFFFF' }}>
-                      {order.driverInfo?.name || 'Rahul Sharma'}
-                    </div>
-                    <div style={{ fontSize: '12px', color: '#A3A3A3' }}>
-                      {order.driverInfo?.vehicleNumber || 'MH-02-EX-4492'}
-                    </div>
+                    <strong>
+                      {order.driverInfo?.name ||
+                        (order.orderNotes?.includes('[SELF PICKUP]')
+                          ? 'Self Pickup from Stall'
+                          : 'Direct Stall Fulfillment')}
+                    </strong>
+                    <span>
+                      {order.driverInfo?.vehicleNumber ||
+                        `Payment: ${order.paymentMethod} (${order.paymentStatus || 'pending'})`}
+                    </span>
                   </div>
                 </div>
 
-                <a
-                  href={`tel:${order.driverInfo?.phone || '+919988776655'}`}
-                  style={{
-                    backgroundColor: '#242424',
-                    border: '1px solid #333333',
-                    borderRadius: '8px',
-                    padding: '8px 14px',
-                    color: '#22C55E',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px'
-                  }}
-                >
-                  <Phone size={14} /> Call
-                </a>
+                {order.driverInfo?.phone && (
+                  <a href={`tel:${order.driverInfo.phone}`} className="ztrack-call-btn">
+                    <Phone size={14} /> Call
+                  </a>
+                )}
               </div>
 
-              {/* Delivery Address */}
-              <div style={{ marginTop: '16px', borderTop: '1px solid #2E2E2E', paddingTop: '12px' }}>
-                <div style={{ fontSize: '12px', color: '#737373', marginBottom: '4px' }}>DELIVERING TO:</div>
-                <div style={{ fontSize: '13px', color: '#FFFFFF' }}>
-                  {order.deliveryAddress?.street}, {order.deliveryAddress?.city} - {order.deliveryAddress?.zipCode}
+              <div className="ztrack-address-box">
+                <MapPin size={15} color="#123524" />
+                <div>
+                  <span style={{ fontSize: '11px', fontWeight: 700, color: '#6B7280' }}>
+                    {order.orderNotes?.includes('[SELF PICKUP]') ? 'Pickup Stall' : 'Delivery Location'}
+                  </span>
+                  <p>
+                    {[
+                      order.deliveryAddress?.street,
+                      order.deliveryAddress?.city,
+                      order.deliveryAddress?.zipCode
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </p>
                 </div>
               </div>
             </div>
           </div>
         </div>
       </div>
+
+      <Modal
+        isOpen={isCancelModalOpen}
+        onClose={() => !cancelling && setIsCancelModalOpen(false)}
+        title="Cancel this order?"
+        maxWidth="400px"
+      >
+        <div className="zprof-modal-form">
+          <p className="zprof-modal-muted">
+            Are you sure you want to cancel Order #{order?.orderNumber}? Any wallet payment will be
+            refunded automatically.
+          </p>
+          <div className="qb-replace-modal__actions">
+            <Button
+              variant="outline"
+              size="md"
+              fullWidth
+              disabled={cancelling}
+              onClick={() => setIsCancelModalOpen(false)}
+            >
+              Keep Order
+            </Button>
+            <Button
+              variant="danger"
+              size="md"
+              fullWidth
+              loading={cancelling}
+              onClick={handleConfirmCancelOrder}
+            >
+              Yes, Cancel
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <BottomNav />
     </div>
   );
 };

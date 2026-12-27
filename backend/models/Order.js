@@ -90,8 +90,12 @@ const orderSchema = new mongoose.Schema(
     },
     orderStatus: {
       type: String,
-      enum: ['placed', 'confirmed', 'preparing', 'out_for_delivery', 'delivered', 'cancelled'],
+      enum: ['placed', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'delivered', 'cancelled'],
       default: 'placed'
+    },
+    idempotencyKey: {
+      type: String,
+      default: undefined
     },
     statusHistory: [
       {
@@ -109,15 +113,22 @@ const orderSchema = new mongoose.Schema(
       default: ''
     },
     driverInfo: {
-      name: { type: String, default: 'Rahul Sharma' },
-      phone: { type: String, default: '+91 99887 76655' },
-      vehicleNumber: { type: String, default: 'MH-02-EX-4492' }
+      name: { type: String, default: '' },
+      phone: { type: String, default: '' },
+      vehicleNumber: { type: String, default: '' }
     },
     estimatedDeliveryTime: {
       type: Date
     }
   },
   { timestamps: true }
+);
+
+orderSchema.index({ customerId: 1, createdAt: -1 });
+orderSchema.index({ restaurantId: 1, orderStatus: 1, createdAt: -1 });
+orderSchema.index(
+  { customerId: 1, idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } }
 );
 
 const Order = mongoose.model('Order', orderSchema);

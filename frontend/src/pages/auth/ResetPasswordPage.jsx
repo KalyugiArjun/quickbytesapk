@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { Lock, Eye, EyeOff, CheckCircle2 } from 'lucide-react';
+import { Lock, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import api from '../../services/api';
 import Button from '../../components/common/Button';
 import { useToast } from '../../context/ToastContext';
 
@@ -11,128 +12,98 @@ const ResetPasswordPage = () => {
 
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [done, setDone] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (password.length < 6) {
-      showToast('Password must be at least 6 characters long.', 'warning');
+      showToast('Password must be at least 6 characters', 'warning');
       return;
     }
     if (password !== confirmPassword) {
-      showToast('Passwords do not match.', 'error');
+      showToast('Passwords do not match', 'warning');
       return;
     }
 
     setLoading(true);
-    setTimeout(() => {
+    try {
+      const res = await api.put(`/auth/reset-password/${token}`, { password });
+      if (res.data?.success) {
+        if (res.data.token && res.data.user) {
+          localStorage.setItem('quickbite_token', res.data.token);
+          localStorage.setItem('quickbite_user', JSON.stringify(res.data.user));
+        }
+        setDone(true);
+        showToast('Password reset successful!', 'success');
+        setTimeout(() => {
+          window.location.href = '/';
+        }, 1200);
+      }
+    } catch (err) {
+      showToast(
+        err.response?.data?.message || 'Reset link is invalid or expired',
+        'error'
+      );
+    } finally {
       setLoading(false);
-      showToast('Password successfully updated! Please log in.', 'success');
-      navigate('/login');
-    }, 1200);
+    }
   };
 
   return (
-    <div
-      style={{
-        minHeight: 'calc(100vh - 160px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '40px 20px'
-      }}
-    >
-      <div
-        style={{
-          width: '100%',
-          maxWidth: '420px',
-          backgroundColor: '#1C1C1C',
-          border: '1px solid #333333',
-          borderRadius: '16px',
-          padding: '36px',
-          boxShadow: '0 16px 40px rgba(0, 0, 0, 0.7)'
-        }}
-      >
-        <div style={{ textAlign: 'center', marginBottom: '24px' }}>
-          <h2 style={{ fontSize: '22px', fontWeight: 800, margin: 0, color: '#FFFFFF' }}>
-            Reset Your Password
-          </h2>
-          <p style={{ fontSize: '13px', color: '#A3A3A3', margin: '6px 0 0 0' }}>
-            Choose a strong new password for your QuickBite account.
-          </p>
-        </div>
+    <div className="qb-auth-page" style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', background: '#FAF8F3' }}>
+      <div style={{ width: '100%', maxWidth: '420px', background: '#FFFFFF', borderRadius: '20px', padding: '28px', border: '1px solid #EAE6DC', boxShadow: '0 14px 36px rgba(18, 53, 36, 0.08)' }}>
+        <Link to="/login" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 700, color: '#123524', marginBottom: '16px' }}>
+          <ArrowLeft size={15} /> Back to Login
+        </Link>
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div>
-            <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>
-              New Password
-            </label>
-            <div style={{ position: 'relative' }}>
-              <Lock size={16} color="#A3A3A3" style={{ position: 'absolute', left: '12px', top: '12px' }} />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                style={{
-                  width: '100%',
-                  backgroundColor: '#242424',
-                  border: '1px solid #333333',
-                  borderRadius: '8px',
-                  padding: '10px 40px 10px 38px',
-                  color: '#FFFFFF',
-                  fontSize: '14px',
-                  outline: 'none'
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                style={{ position: 'absolute', right: '12px', top: '12px', background: 'none', border: 'none', color: '#A3A3A3', cursor: 'pointer' }}
-              >
-                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-              </button>
-            </div>
+        <h1 style={{ fontSize: '22px', fontWeight: 800, color: '#123524', marginBottom: '6px' }}>
+          Reset Your Password
+        </h1>
+        <p style={{ fontSize: '13px', color: '#6B7280', marginBottom: '20px' }}>
+          Enter a new password (minimum 6 characters) for your TheQuickBites account.
+        </p>
+
+        {done ? (
+          <div style={{ padding: '16px', borderRadius: '14px', background: '#EBF7EE', color: '#1B873F', display: 'flex', alignItems: 'center', gap: '10px', fontWeight: 700, fontSize: '14px' }}>
+            <CheckCircle2 size={20} />
+            <span>Password updated! Redirecting you to Home...</span>
           </div>
+        ) : (
+          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div className="qb-field">
+              <label className="qb-field__label">New Password</label>
+              <div style={{ position: 'relative' }}>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter new password"
+                  className="qb-field__input qb-field__input--plain"
+                />
+              </div>
+            </div>
 
-          <div>
-            <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>
-              Confirm New Password
-            </label>
-            <div style={{ position: 'relative' }}>
-              <Lock size={16} color="#A3A3A3" style={{ position: 'absolute', left: '12px', top: '12px' }} />
+            <div className="qb-field">
+              <label className="qb-field__label">Confirm Password</label>
               <input
-                type={showPassword ? 'text' : 'password'}
+                type="password"
                 required
+                minLength={6}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="••••••••"
-                style={{
-                  width: '100%',
-                  backgroundColor: '#242424',
-                  border: '1px solid #333333',
-                  borderRadius: '8px',
-                  padding: '10px 14px 10px 38px',
-                  color: '#FFFFFF',
-                  fontSize: '14px',
-                  outline: 'none'
-                }}
+                placeholder="Re-enter new password"
+                className="qb-field__input qb-field__input--plain"
               />
             </div>
-          </div>
 
-          <Button variant="primary" type="submit" fullWidth loading={loading} size="lg" icon={CheckCircle2}>
-            Set New Password
-          </Button>
-        </form>
-
-        <div style={{ textAlign: 'center', marginTop: '20px' }}>
-          <Link to="/login" style={{ color: '#FF7900', fontSize: '13px', fontWeight: 600 }}>
-            Back to Login
-          </Link>
-        </div>
+            <Button type="submit" variant="primary" size="lg" fullWidth loading={loading} icon={Lock}>
+              Update Password
+            </Button>
+          </form>
+        )}
       </div>
     </div>
   );

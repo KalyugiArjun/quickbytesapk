@@ -18,16 +18,10 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(false);
   const { showToast } = useToast();
 
-  // Load user data on mount if real token exists
+  // Load user data on mount if token exists
   useEffect(() => {
     const fetchCurrentUser = async () => {
       if (!token) {
-        setLoading(false);
-        return;
-      }
-
-      // If it is an offline demo session, retain user without making API request
-      if (typeof token === 'string' && (token.startsWith('mock-token-') || token.startsWith('demo-token-'))) {
         setLoading(false);
         return;
       }
@@ -76,53 +70,79 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  // One-click demo login for effortless testing of all 3 roles
-  const demoLogin = async (role) => {
-    let email = 'customer@quickbite.com';
-    let fallbackName = 'Aarav Sharma';
-    if (role === 'vendor') {
-      email = 'vendor1@quickbite.com';
-      fallbackName = 'Chef Vikram Malhotra';
-    }
-    if (role === 'admin') {
-      email = 'admin@quickbite.com';
-      fallbackName = 'Super Admin QuickBite';
-    }
-
+  // Google Sign-In handler
+  const googleLogin = async (tokenPayload) => {
     try {
-      const res = await api.post('/auth/login', { email, password: 'password123' });
+      const res = await api.post('/auth/google', tokenPayload);
       if (res.data.success) {
         localStorage.setItem('quickbite_token', res.data.token);
         localStorage.setItem('quickbite_user', JSON.stringify(res.data.user));
         setToken(res.data.token);
         setUser(res.data.user);
-        showToast(`Logged in as ${role.toUpperCase()}!`, 'success');
+        showToast(res.data.message || 'Signed in with Google!', 'success');
         return { success: true, user: res.data.user };
       }
-    } catch {
-      // Backend offline or unreachable fallback session
+    } catch (err) {
+      const message = err.response?.data?.message || 'Google sign-in failed.';
+      showToast(message, 'error');
+      return { success: false, message };
     }
+  };
 
-    // Instant local fallback session
-    const mockUser = {
-      _id: `user-${role}-demo`,
-      name: fallbackName,
-      email: email,
-      role: role,
-      phone: '+91 98765 43210',
-      walletBalance: role === 'customer' ? 850 : 1500,
-      avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&q=80',
-      addresses: [
-        { _id: 'addr-1', label: 'Home', street: 'Flat 402, Lotus Residency, California, USA', city: 'California', zipCode: '90210', isDefault: true }
-      ]
-    };
-    const mockToken = `mock-token-${role}-${Date.now()}`;
-    localStorage.setItem('quickbite_token', mockToken);
-    localStorage.setItem('quickbite_user', JSON.stringify(mockUser));
-    setToken(mockToken);
-    setUser(mockUser);
-    showToast(`Logged in as ${role.toUpperCase()} (Demo Mode)!`, 'success');
-    return { success: true, user: mockUser };
+  // Email + Password -> Send 6-digit OTP (or direct Admin login when token returned)
+  const sendLoginOtp = async (email, password) => {
+    try {
+      const res = await api.post('/auth/login-otp/send', { email, password });
+      if (res.data.success) {
+        if (res.data.token && res.data.user) {
+          if (res.data.user.role === 'admin' && typeof window !== 'undefined' && window.innerWidth < 1024) {
+            const msg = 'Admin Panel keval Laptop / Desktop (1024px+) par hi login ho sakta hai.';
+            showToast(msg, 'error');
+            return { success: false, message: msg };
+          }
+          localStorage.setItem('quickbite_token', res.data.token);
+          localStorage.setItem('quickbite_user', JSON.stringify(res.data.user));
+          setToken(res.data.token);
+          setUser(res.data.user);
+          showToast(res.data.message || 'Welcome back!', 'success');
+          return {
+            success: true,
+            directLogin: true,
+            user: res.data.user
+          };
+        }
+        showToast(res.data.message || 'OTP sent to your email!', res.data.mocked ? 'info' : 'success');
+        return {
+          success: true,
+          email: res.data.email,
+          mocked: res.data.mocked,
+          devOtp: res.data.devOtp
+        };
+      }
+    } catch (err) {
+      const message = err.response?.data?.message || 'Failed to send OTP.';
+      showToast(message, 'error');
+      return { success: false, message };
+    }
+  };
+
+  // Verify 6-digit Email OTP & Complete Login
+  const verifyLoginOtp = async (email, otp) => {
+    try {
+      const res = await api.post('/auth/login-otp/verify', { email, otp });
+      if (res.data.success) {
+        localStorage.setItem('quickbite_token', res.data.token);
+        localStorage.setItem('quickbite_user', JSON.stringify(res.data.user));
+        setToken(res.data.token);
+        setUser(res.data.user);
+        showToast(res.data.message || 'Logged in successfully!', 'success');
+        return { success: true, user: res.data.user };
+      }
+    } catch (err) {
+      const message = err.response?.data?.message || 'Invalid or expired OTP.';
+      showToast(message, 'error');
+      return { success: false, message };
+    }
   };
 
   // Register handler
@@ -160,6 +180,7 @@ export const AuthProvider = ({ children }) => {
       const res = await api.put('/auth/profile', data);
       if (res.data.success) {
         setUser(res.data.user);
+        localStorage.setItem('quickbite_user', JSON.stringify(res.data.user));
         showToast('Profile updated!', 'success');
         return { success: true };
       }
@@ -173,6 +194,7 @@ export const AuthProvider = ({ children }) => {
     <AuthContext.Provider
       value={{
         user,
+        setUser,
         token,
         restaurant,
         setRestaurant,
@@ -180,7 +202,9 @@ export const AuthProvider = ({ children }) => {
         isAuthenticated: !!user,
         loading,
         login,
-        demoLogin,
+        sendLoginOtp,
+        verifyLoginOtp,
+        googleLogin,
         register,
         logout,
         updateProfile

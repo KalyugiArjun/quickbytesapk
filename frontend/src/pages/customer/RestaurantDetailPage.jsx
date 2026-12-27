@@ -1,70 +1,100 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   Star,
   Clock,
   Bike,
   Leaf,
   MapPin,
-  Phone,
   Search,
   MessageSquarePlus,
-  Send
+  Send,
+  ChevronLeft,
+  Heart,
+  ShoppingBag,
+  ChevronRight,
+  X,
+  Megaphone,
+  ShieldCheck,
+  Store
 } from 'lucide-react';
 import api from '../../services/api';
 import FoodCard from '../../components/common/FoodCard';
+import FoodDetailModal from '../../components/common/FoodDetailModal';
+import BottomNav from '../../components/common/BottomNav';
 import { FoodCardSkeleton, Skeleton } from '../../components/common/Skeleton';
 import Modal from '../../components/common/Modal';
 import Button from '../../components/common/Button';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
+import { useWishlist } from '../../context/WishlistContext';
+import { useCart } from '../../context/CartContext';
+import { useLocationContext } from '../../context/LocationContext';
 
 const RestaurantDetailPage = () => {
   const { id } = useParams();
-  const { isAuthenticated, user } = useAuth();
+  const navigate = useNavigate();
+  const { coordinates } = useLocationContext();
+  const { isAuthenticated } = useAuth();
   const { showToast } = useToast();
+  const { isRestaurantInWishlist, toggleWishlistRestaurant } = useWishlist();
+  const { itemCount, subtotal, setIsCartOpen } = useCart();
 
   const [restaurant, setRestaurant] = useState(null);
   const [menuItems, setMenuItems] = useState([]);
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Filters within menu
-  const [activeTab, setActiveTab] = useState('menu'); // 'menu' or 'reviews'
+  const [activeTab, setActiveTab] = useState('menu');
   const [menuSearch, setMenuSearch] = useState('');
   const [vegOnly, setVegOnly] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [detailDish, setDetailDish] = useState(null);
+  const [cartBarDismissed, setCartBarDismissed] = useState(false);
 
-  // Review Modal State
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
 
   useEffect(() => {
-    const fetchRestaurantDetails = async () => {
-      try {
-        const [resRest, resRev] = await Promise.all([
-          api.get(`/restaurants/${id}`),
-          api.get(`/reviews/restaurant/${id}`)
-        ]);
+    if (itemCount === 0) setCartBarDismissed(false);
+  }, [itemCount]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+
+    const detailQuery =
+      coordinates?.lat != null && coordinates?.lng != null
+        ? `/restaurants/${id}?lat=${encodeURIComponent(coordinates.lat)}&lng=${encodeURIComponent(coordinates.lng)}`
+        : `/restaurants/${id}`;
+
+    Promise.all([
+      api.get(detailQuery),
+      api.get(`/reviews/restaurant/${id}`)
+    ])
+      .then(([resRest, resRev]) => {
+        if (cancelled) return;
         if (resRest.data.success) {
           setRestaurant(resRest.data.restaurant);
-          setMenuItems(resRest.data.menuItems);
+          setMenuItems(resRest.data.menuItems || []);
         }
         if (resRev.data.success) {
-          setReviews(resRev.data.reviews);
+          setReviews(resRev.data.reviews || []);
         }
-      } catch (err) {
-        console.error('Failed to load restaurant details:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
+      })
+      .catch((err) => {
+        console.error('Failed to load vendor details:', err);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
 
-    fetchRestaurantDetails();
-  }, [id]);
+    return () => {
+      cancelled = true;
+    };
+  }, [id, coordinates?.lat, coordinates?.lng]);
 
   const handlePostReview = async (e) => {
     e.preventDefault();
@@ -100,190 +130,193 @@ const RestaurantDetailPage = () => {
 
   if (loading) {
     return (
-      <div className="container" style={{ padding: '40px 20px' }}>
-        <Skeleton height="260px" borderRadius="16px" style={{ marginBottom: '24px' }} />
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '20px' }}>
-          {Array.from({ length: 6 }).map((_, i) => (
-            <FoodCardSkeleton key={i} />
-          ))}
+      <div className="vendor-detail-page">
+        <Skeleton height="240px" borderRadius="0px" />
+        <div className="container vendor-detail-loading">
+          <Skeleton height="140px" borderRadius="20px" />
+          <div className="featured-food-grid">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <FoodCardSkeleton key={i} />
+            ))}
+          </div>
         </div>
+        <BottomNav />
       </div>
     );
   }
 
   if (!restaurant) {
     return (
-      <div className="container" style={{ padding: '60px 20px', textAlign: 'center' }}>
-        <h2>Restaurant not found</h2>
+      <div className="vendor-detail-empty-page">
+        <h2>Vendor not found</h2>
+        <p>This street food stall might have closed or moved.</p>
         <Link to="/restaurants">
-          <Button variant="primary">Return to Restaurants</Button>
+          <Button variant="primary">Return to Vendors</Button>
         </Link>
+        <BottomNav />
       </div>
     );
   }
 
-  // Derive unique categories present in menu
-  const menuCategories = ['All', ...new Set(menuItems.map((item) => item.categoryName || 'Chef Specials'))];
+  const isSaved = isRestaurantInWishlist(restaurant._id);
+  const menuCategories = ['All', ...new Set(menuItems.map((m) => m.categoryName).filter(Boolean))];
 
-  // Filtered menu
-  const filteredItems = menuItems.filter((item) => {
-    const matchesSearch = item.name.toLowerCase().includes(menuSearch.toLowerCase()) ||
-                          item.description.toLowerCase().includes(menuSearch.toLowerCase());
-    const matchesVeg = vegOnly ? item.isVeg === true : true;
-    const matchesCat = selectedCategory === 'All' ? true : item.categoryName === selectedCategory;
-    return matchesSearch && matchesVeg && matchesCat;
+  const filteredMenu = menuItems.filter((item) => {
+    const matchesCat = selectedCategory === 'All' || item.categoryName === selectedCategory;
+    const matchesVeg = !vegOnly || item.isVeg;
+    const matchesSearch =
+      !menuSearch.trim() ||
+      item.name.toLowerCase().includes(menuSearch.toLowerCase()) ||
+      (item.description && item.description.toLowerCase().includes(menuSearch.toLowerCase()));
+    return matchesCat && matchesVeg && matchesSearch;
   });
 
   return (
-    <div style={{ minHeight: '100vh', paddingBottom: '60px' }}>
-      {/* Hero Cover Banner */}
-      <div style={{ position: 'relative', width: '100%', height: '300px', overflow: 'hidden' }}>
+    <div className="vendor-detail-page">
+      {/* Full-Bleed Vendor Stall Hero */}
+      <div className="vendor-detail__hero">
         <img
+          className="vendor-detail__hero-img"
           src={restaurant.bannerImage}
           alt={restaurant.name}
-          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-        />
-        <div
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            background: 'linear-gradient(180deg, rgba(17,17,17,0.4) 0%, rgba(17,17,17,0.95) 100%)'
+          onError={(e) => {
+            e.currentTarget.src = '/vendors/vendor-1.jpg';
           }}
         />
+        <div className="vendor-detail__hero-scrim" />
 
-        {/* Content over banner */}
-        <div
-          className="container"
-          style={{
-            position: 'absolute',
-            bottom: '24px',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            display: 'flex',
-            alignItems: 'flex-end',
-            justifyContent: 'space-between',
-            gap: '20px',
-            width: '100%'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-            <img
-              src={restaurant.logo}
-              alt={restaurant.name}
-              style={{
-                width: '80px',
-                height: '80px',
-                borderRadius: '16px',
-                border: '3px solid #FF7900',
-                objectFit: 'cover',
-                boxShadow: '0 8px 20px rgba(0,0,0,0.6)'
-              }}
-            />
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <h1 style={{ fontSize: 'clamp(22px, 4vw, 32px)', margin: 0, color: '#FFFFFF' }}>
-                  {restaurant.name}
-                </h1>
-                {restaurant.isPureVeg && (
-                  <span style={{ backgroundColor: '#22C55E', color: '#FFF', fontSize: '11px', fontWeight: 700, padding: '3px 8px', borderRadius: '4px' }}>
-                    PURE VEG
-                  </span>
-                )}
-              </div>
-              <p style={{ color: '#FF7900', fontSize: '14px', margin: '4px 0 0 0', fontWeight: 600 }}>
-                {restaurant.cuisineType ? restaurant.cuisineType.join(' • ') : 'Multi-Cuisine'}
-              </p>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginTop: '6px', fontSize: '13px', color: '#A3A3A3' }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <MapPin size={14} color="#FF7900" /> {restaurant.address?.street}, {restaurant.address?.city}
-                </span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <Phone size={14} color="#FF7900" /> {restaurant.phone}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Quick Metrics */}
-          <div style={{ display: 'flex', gap: '14px' }}>
-            <div
-              style={{
-                backgroundColor: 'rgba(28, 28, 28, 0.9)',
-                border: '1px solid #333333',
-                borderRadius: '10px',
-                padding: '10px 16px',
-                textAlign: 'center'
-              }}
-            >
-              <div style={{ color: '#4ADE80', fontSize: '16px', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
-                <Star size={16} fill="#4ADE80" /> {restaurant.rating || 4.5}
-              </div>
-              <span style={{ fontSize: '11px', color: '#A3A3A3' }}>{reviews.length} reviews</span>
-            </div>
-
-            <div
-              style={{
-                backgroundColor: 'rgba(28, 28, 28, 0.9)',
-                border: '1px solid #333333',
-                borderRadius: '10px',
-                padding: '10px 16px',
-                textAlign: 'center'
-              }}
-            >
-              <div style={{ color: '#FFFFFF', fontSize: '16px', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
-                <Clock size={16} color="#FF7900" /> {restaurant.deliveryTimeMinutes || 30} mins
-              </div>
-              <span style={{ fontSize: '11px', color: '#A3A3A3' }}>₹{restaurant.deliveryFee} delivery</span>
-            </div>
-          </div>
+        <div className="vendor-detail__topbar">
+          <button
+            type="button"
+            className="vendor-detail__circle-btn"
+            onClick={() => navigate(-1)}
+            aria-label="Go back"
+          >
+            <ChevronLeft size={20} />
+          </button>
+          <button
+            type="button"
+            className={`vendor-detail__circle-btn ${isSaved ? 'vendor-detail__circle-btn--fav' : ''}`}
+            onClick={() => toggleWishlistRestaurant(restaurant)}
+            aria-label="Save vendor"
+          >
+            <Heart size={18} fill={isSaved ? 'currentColor' : 'none'} />
+          </button>
         </div>
       </div>
 
-      {/* Main Tabs Navigation */}
-      <div className="container" style={{ marginTop: '24px' }}>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            borderBottom: '1px solid #333333',
-            paddingBottom: '16px',
-            marginBottom: '24px'
-          }}
-        >
-          <div style={{ display: 'flex', gap: '16px' }}>
-            <button
-              onClick={() => setActiveTab('menu')}
-              style={{
-                background: 'none',
-                border: 'none',
-                fontSize: '16px',
-                fontWeight: 700,
-                color: activeTab === 'menu' ? '#FF7900' : '#A3A3A3',
-                borderBottom: activeTab === 'menu' ? '2px solid #FF7900' : '2px solid transparent',
-                paddingBottom: '8px',
-                cursor: 'pointer'
+      <div className="container">
+        {/* Elevated Vendor Summary Card */}
+        <section className="vendor-detail__card">
+          <div className="vendor-detail__card-top">
+            <img
+              className="vendor-detail__logo"
+              src={restaurant.logo || restaurant.bannerImage}
+              alt={restaurant.name}
+              onError={(e) => {
+                e.currentTarget.src = '/vendors/vendor-1.jpg';
               }}
+            />
+
+            <div className="vendor-detail__head-info">
+              <div className="vendor-detail__title-row">
+                <h1 className="vendor-detail__name">{restaurant.name}</h1>
+                <span className="vendor-detail__rating-pill">
+                  <Star size={12} fill="currentColor" />
+                  <span>{restaurant.rating || 4.8}</span>
+                </span>
+              </div>
+
+              <p className="vendor-detail__cuisine">
+                {restaurant.cuisineType?.join(' • ') || 'Street Food Stall'}
+              </p>
+            </div>
+          </div>
+
+          <div className="vendor-detail__badges">
+            {restaurant.isPureVeg && (
+              <span className="vendor-detail__veg-pill">
+                <Leaf size={11} />
+                <span>PURE VEG</span>
+              </span>
+            )}
+            {restaurant.hygieneVerified !== false && (
+              <span className="vendor-detail__veg-pill">
+                <ShieldCheck size={11} />
+                <span>HYGIENE CHECKED</span>
+              </span>
+            )}
+            {restaurant.supportsSelfPickup !== false && (
+              <span className="vendor-detail__loc-pill">
+                <Store size={11} />
+                <span>Self Pickup ₹0</span>
+              </span>
+            )}
+            {restaurant.openingHours && (
+              <span className="vendor-detail__loc-pill">
+                <Clock size={11} />
+                <span>{restaurant.openingHours}</span>
+              </span>
+            )}
+            {restaurant.address?.street && (
+              <span className="vendor-detail__loc-pill">
+                <MapPin size={11} />
+                <span>
+                  {restaurant.address.street}
+                  {restaurant.address.city ? `, ${restaurant.address.city}` : ''}
+                </span>
+              </span>
+            )}
+          </div>
+
+          {restaurant.announcement?.trim() && (
+            <div className="vendor-detail__notice">
+              <Megaphone size={14} color="#FF8A00" />
+              <span>{restaurant.announcement}</span>
+            </div>
+          )}
+
+          <div className="vendor-detail__stats">
+            <div className="vendor-detail__stat">
+              <Clock size={14} />
+              <span>{restaurant.deliveryTimeMinutes ?? 10} mins</span>
+            </div>
+            <div className="vendor-detail__stat">
+              <MapPin size={14} />
+              <span>
+                {restaurant.distanceKm != null
+                  ? Number(restaurant.distanceKm) < 1
+                    ? `${Math.round(Number(restaurant.distanceKm) * 1000)} m`
+                    : `${Number(restaurant.distanceKm).toFixed(1).replace(/\.0$/, '')} km`
+                  : 'Nearby'}
+              </span>
+            </div>
+            <div className="vendor-detail__stat">
+              <Bike size={14} />
+              <span>₹{restaurant.deliveryFee ?? 15} delivery</span>
+            </div>
+            <div className="vendor-detail__stat">
+              <span>Min ₹{restaurant.minOrderValue ?? 49}</span>
+            </div>
+          </div>
+        </section>
+
+        {/* Clean Tabs */}
+        <div className="vendor-detail__tabs">
+          <div className="vendor-detail__tab-list">
+            <button
+              type="button"
+              className={`vendor-detail__tab ${activeTab === 'menu' ? 'vendor-detail__tab--active' : ''}`}
+              onClick={() => setActiveTab('menu')}
             >
-              Menu Catalog ({menuItems.length})
+              Menu ({menuItems.length})
             </button>
             <button
+              type="button"
+              className={`vendor-detail__tab ${activeTab === 'reviews' ? 'vendor-detail__tab--active' : ''}`}
               onClick={() => setActiveTab('reviews')}
-              style={{
-                background: 'none',
-                border: 'none',
-                fontSize: '16px',
-                fontWeight: 700,
-                color: activeTab === 'reviews' ? '#FF7900' : '#A3A3A3',
-                borderBottom: activeTab === 'reviews' ? '2px solid #FF7900' : '2px solid transparent',
-                paddingBottom: '8px',
-                cursor: 'pointer'
-              }}
             >
-              Customer Reviews ({reviews.length})
+              Reviews ({reviews.length})
             </button>
           </div>
 
@@ -294,257 +327,246 @@ const RestaurantDetailPage = () => {
               icon={MessageSquarePlus}
               onClick={() => setIsReviewModalOpen(true)}
             >
-              Write a Review
+              Write Review
             </Button>
           )}
         </div>
 
-        {/* Tab 1: Menu Items */}
+        {/* Menu Tab */}
         {activeTab === 'menu' && (
-          <div>
-            {/* Search and Category Filters */}
-            <div
-              style={{
-                backgroundColor: '#1C1C1C',
-                border: '1px solid #333333',
-                borderRadius: '12px',
-                padding: '16px',
-                marginBottom: '24px',
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '16px'
-              }}
-            >
-              {/* Category Pills */}
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                {menuCategories.map((cat) => (
-                  <button
-                    key={cat}
-                    onClick={() => setSelectedCategory(cat)}
-                    style={{
-                      backgroundColor: selectedCategory === cat ? '#FF7900' : '#242424',
-                      color: selectedCategory === cat ? '#FFFFFF' : '#A3A3A3',
-                      border: '1px solid #333333',
-                      borderRadius: '8px',
-                      padding: '6px 14px',
-                      fontSize: '13px',
-                      fontWeight: 600,
-                      cursor: 'pointer'
-                    }}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-
-              {/* Search & Veg toggle */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <button
-                  onClick={() => setVegOnly(!vegOnly)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    backgroundColor: vegOnly ? 'rgba(34, 197, 94, 0.2)' : '#242424',
-                    color: vegOnly ? '#4ADE80' : '#A3A3A3',
-                    border: vegOnly ? '1px solid #22C55E' : '1px solid #333333',
-                    borderRadius: '8px',
-                    padding: '6px 12px',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    cursor: 'pointer'
-                  }}
-                >
-                  <Leaf size={14} color={vegOnly ? '#4ADE80' : '#A3A3A3'} /> Veg Only
-                </button>
-
-                <div style={{ position: 'relative' }}>
-                  <Search size={15} color="#A3A3A3" style={{ position: 'absolute', left: '10px', top: '10px' }} />
+          <section className="vendor-detail__menu-sec">
+            <div className="vendor-detail__filters">
+              <div className="vendor-detail__search-row">
+                <div className="vendor-detail__search-wrap">
+                  <Search size={16} className="vendor-detail__search-icon" />
                   <input
                     type="text"
-                    placeholder="Search menu..."
+                    className="vendor-detail__search-input"
+                    placeholder="Search items at this stall..."
                     value={menuSearch}
                     onChange={(e) => setMenuSearch(e.target.value)}
-                    style={{
-                      backgroundColor: '#242424',
-                      border: '1px solid #333333',
-                      borderRadius: '8px',
-                      padding: '6px 12px 6px 32px',
-                      color: '#FFFFFF',
-                      fontSize: '13px',
-                      outline: 'none',
-                      width: '180px'
-                    }}
                   />
+                  {menuSearch && (
+                    <button
+                      type="button"
+                      className="qb-search-clear"
+                      onClick={() => setMenuSearch('')}
+                      aria-label="Clear search"
+                    >
+                      <X size={15} />
+                    </button>
+                  )}
                 </div>
+
+                <button
+                  type="button"
+                  className={`home-veg-switch ${vegOnly ? 'home-veg-switch--active' : ''}`}
+                  onClick={() => setVegOnly(!vegOnly)}
+                  aria-pressed={vegOnly}
+                >
+                  <span>VEG</span>
+                  <span className="home-veg-switch__track">
+                    <span className="home-veg-switch__thumb" />
+                  </span>
+                </button>
               </div>
+
+              {menuCategories.length > 1 && (
+                <div className="vendor-detail__cat-pills">
+                  {menuCategories.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      className={`home-filter-chip ${selectedCategory === cat ? 'home-filter-chip--active' : ''}`}
+                      onClick={() => setSelectedCategory(cat)}
+                    >
+                      <span>{cat}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
-            {/* Dishes Grid */}
-            {filteredItems.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '60px 20px', color: '#A3A3A3' }}>
-                No dishes found matching your current filter.
+            {filteredMenu.length === 0 ? (
+              <div className="home-empty">
+                <p className="home-empty__title">No dishes match your filter</p>
+                <p className="home-empty__text">
+                  Try clearing search or switching categories.
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setSelectedCategory('All');
+                    setVegOnly(false);
+                    setMenuSearch('');
+                  }}
+                >
+                  Reset Filters
+                </Button>
               </div>
             ) : (
-              <div className="grid-responsive-cards">
-                {filteredItems.map((dish) => (
-                  <FoodCard key={dish._id} item={dish} restaurant={restaurant} />
+              <div
+                key={`${selectedCategory}-${vegOnly}`}
+                className="featured-food-grid home-stagger-grid"
+              >
+                {filteredMenu.map((item) => (
+                  <FoodCard
+                    key={item._id}
+                    item={item}
+                    restaurant={restaurant}
+                    onSelectDish={(dish) => setDetailDish(dish)}
+                  />
                 ))}
               </div>
             )}
-          </div>
+          </section>
         )}
 
-        {/* Tab 2: Reviews */}
+        {/* Reviews Tab */}
         {activeTab === 'reviews' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <section className="vendor-detail__reviews">
             {reviews.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '60px 20px', color: '#A3A3A3' }}>
-                No reviews yet. Be the first to share your experience!
+              <div className="home-empty">
+                <p className="home-empty__title">No reviews yet</p>
+                <p className="home-empty__text">
+                  Ordered from {restaurant.name}? Share your honest taste review!
+                </p>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setIsReviewModalOpen(true)}
+                >
+                  Write First Review
+                </Button>
               </div>
             ) : (
-              reviews.map((rev) => (
-                <div
-                  key={rev._id}
-                  style={{
-                    backgroundColor: '#1C1C1C',
-                    border: '1px solid #333333',
-                    borderRadius: '12px',
-                    padding: '18px 20px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '10px'
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                      <img
-                        src={rev.customerAvatar}
-                        alt={rev.customerName}
-                        style={{ width: '40px', height: '40px', borderRadius: '50%', objectFit: 'cover' }}
-                      />
+              <div className="vendor-detail__review-list home-stagger-grid">
+                {reviews.map((rev) => (
+                  <div key={rev._id} className="vendor-detail__review-card">
+                    <div className="vendor-detail__review-top">
                       <div>
-                        <div style={{ fontWeight: 700, color: '#FFFFFF', fontSize: '14px' }}>
-                          {rev.customerName}
-                        </div>
-                        <div style={{ fontSize: '12px', color: '#737373' }}>
+                        <strong className="vendor-detail__review-author">
+                          {rev.customerName || 'Food Lover'}
+                        </strong>
+                        <span className="vendor-detail__review-date">
                           {new Date(rev.createdAt).toLocaleDateString()}
-                        </div>
+                        </span>
                       </div>
-                    </div>
-
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        backgroundColor: 'rgba(34, 197, 94, 0.15)',
-                        color: '#4ADE80',
-                        padding: '4px 8px',
-                        borderRadius: '6px',
-                        fontSize: '13px',
-                        fontWeight: 700
-                      }}
-                    >
-                      <Star size={14} fill="#4ADE80" /> {rev.rating} / 5
-                    </div>
-                  </div>
-
-                  <p style={{ color: '#E5E5E5', fontSize: '14px', margin: 0, lineHeight: 1.5 }}>
-                    "{rev.comment}"
-                  </p>
-
-                  {/* Vendor Reply if exists */}
-                  {rev.vendorReply && rev.vendorReply.comment && (
-                    <div
-                      style={{
-                        backgroundColor: '#242424',
-                        borderLeft: '3px solid #FF7900',
-                        borderRadius: '6px',
-                        padding: '10px 14px',
-                        marginTop: '6px',
-                        fontSize: '13px'
-                      }}
-                    >
-                      <span style={{ color: '#FF7900', fontWeight: 700, display: 'block', marginBottom: '2px' }}>
-                        Response from Kitchen:
+                      <span className="vendor-detail__rating-pill">
+                        <Star size={11} fill="currentColor" />
+                        <span>{rev.rating}</span>
                       </span>
-                      <span style={{ color: '#A3A3A3' }}>{rev.vendorReply.comment}</span>
                     </div>
-                  )}
-                </div>
-              ))
+
+                    <p className="vendor-detail__review-text">{rev.comment}</p>
+
+                    {rev.vendorReply && (
+                      <div className="vendor-detail__review-reply">
+                        <strong>Vendor Reply:</strong> {rev.vendorReply.comment}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
             )}
-          </div>
+          </section>
         )}
       </div>
 
-      {/* Review Modal */}
+      {/* Sticky View Cart Bar */}
+      {itemCount > 0 && !cartBarDismissed && (
+        <div
+          className="home-cart-bar home-cart-bar--with-progress"
+          onClick={() => setIsCartOpen(true)}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') setIsCartOpen(true);
+          }}
+        >
+          <div className="home-cart-bar__top">
+            <div className="home-cart-bar__info">
+              <span className="home-cart-bar__count">Ready to checkout</span>
+              <span className="home-cart-bar__total">
+                {itemCount} {itemCount === 1 ? 'item' : 'items'} | ₹{Math.round(subtotal)}
+              </span>
+            </div>
+            <div className="home-cart-bar__actions">
+              <span className="home-cart-bar__cta">
+                <ShoppingBag size={16} />
+                <span>View Cart</span>
+                <ChevronRight size={16} />
+              </span>
+              <button
+                type="button"
+                className="home-cart-bar__dismiss"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setCartBarDismissed(true);
+                }}
+                aria-label="Hide cart bar"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Write Review Modal */}
       <Modal
         isOpen={isReviewModalOpen}
         onClose={() => setIsReviewModalOpen(false)}
         title={`Review ${restaurant.name}`}
       >
-        <form onSubmit={handlePostReview} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <form onSubmit={handlePostReview} className="vendor-detail__review-form">
           <div>
-            <label style={{ fontSize: '13px', color: '#A3A3A3', display: 'block', marginBottom: '8px' }}>
-              Rating
-            </label>
-            <div style={{ display: 'flex', gap: '8px' }}>
+            <label className="qb-field__label">Your Rating</label>
+            <div className="vendor-detail__star-row">
               {[1, 2, 3, 4, 5].map((star) => (
                 <button
-                  type="button"
                   key={star}
+                  type="button"
+                  className="vendor-detail__star-btn"
                   onClick={() => setReviewRating(star)}
-                  style={{
-                    background: star <= reviewRating ? 'rgba(255, 121, 0, 0.2)' : '#242424',
-                    border: star <= reviewRating ? '1px solid #FF7900' : '1px solid #333333',
-                    borderRadius: '8px',
-                    padding: '8px 12px',
-                    color: star <= reviewRating ? '#FF7900' : '#737373',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    fontWeight: 700
-                  }}
+                  aria-label={`Rate ${star} stars`}
                 >
-                  <Star size={16} fill={star <= reviewRating ? '#FF7900' : 'none'} />
-                  {star}
+                  <Star
+                    size={26}
+                    fill={star <= reviewRating ? '#FF8A00' : 'none'}
+                    color={star <= reviewRating ? '#FF8A00' : '#C2C6C4'}
+                  />
                 </button>
               ))}
             </div>
           </div>
 
           <div>
-            <label style={{ fontSize: '13px', color: '#A3A3A3', display: 'block', marginBottom: '8px' }}>
-              Your Feedback
-            </label>
+            <label className="qb-field__label">Your Review</label>
             <textarea
               rows={4}
-              placeholder="Tell others what you loved about the food, taste, packaging..."
+              required
+              placeholder="Taste, hygiene aur speed kaisi lagi?"
               value={reviewComment}
               onChange={(e) => setReviewComment(e.target.value)}
-              style={{
-                width: '100%',
-                backgroundColor: '#242424',
-                border: '1px solid #333333',
-                borderRadius: '8px',
-                padding: '10px 14px',
-                color: '#FFFFFF',
-                fontSize: '14px',
-                outline: 'none'
-              }}
+              className="vendor-detail__textarea"
             />
           </div>
 
-          <Button variant="primary" type="submit" loading={submittingReview} icon={Send}>
+          <Button type="submit" variant="primary" fullWidth loading={submittingReview} icon={Send}>
             Submit Review
           </Button>
         </form>
       </Modal>
+
+      <FoodDetailModal
+        isOpen={!!detailDish}
+        onClose={() => setDetailDish(null)}
+        dish={detailDish}
+        restaurant={restaurant}
+      />
+      <BottomNav />
     </div>
   );
 };

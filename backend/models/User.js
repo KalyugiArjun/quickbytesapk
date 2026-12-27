@@ -35,7 +35,7 @@ const userSchema = new mongoose.Schema(
     },
     avatar: {
       type: String,
-      default: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80'
+      default: ''
     },
     addresses: [
       {
@@ -49,8 +49,16 @@ const userSchema = new mongoose.Schema(
     ],
     walletBalance: {
       type: Number,
-      default: 500.00 // Bonus welcome credit for interactive testing
+      default: 0
     },
+    walletTransactions: [
+      {
+        type: { type: String, enum: ['credit', 'debit'], required: true },
+        amount: { type: Number, required: true },
+        note: { type: String, default: '' },
+        createdAt: { type: Date, default: Date.now }
+      }
+    ],
     isVerified: {
       type: Boolean,
       default: true
@@ -61,7 +69,15 @@ const userSchema = new mongoose.Schema(
       default: 'active'
     },
     resetPasswordToken: String,
-    resetPasswordExpire: Date
+    resetPasswordExpire: Date,
+    loginOtpHash: {
+      type: String,
+      select: false
+    },
+    loginOtpExpire: {
+      type: Date,
+      select: false
+    }
   },
   { timestamps: true }
 );
@@ -92,6 +108,8 @@ userSchema.methods.getSignedJwtToken = function () {
     { expiresIn: process.env.JWT_EXPIRE || '30d' }
   );
 };
+
+userSchema.index({ role: 1, status: 1 });
 
 const User = mongoose.model('User', userSchema);
 export default User;

@@ -1,161 +1,147 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Heart, ShoppingBag, Store, Trash2 } from 'lucide-react';
+import { Heart, Store, ChevronLeft, Sparkles } from 'lucide-react';
 import { useWishlist } from '../../context/WishlistContext';
-import { useCart } from '../../context/CartContext';
-import Button from '../../components/common/Button';
-import EmptyState from '../../components/common/EmptyState';
-import { DietaryBadge } from '../../components/common/Badge';
+import FoodCard from '../../components/common/FoodCard';
+import FoodDetailModal from '../../components/common/FoodDetailModal';
 import RestaurantCard from '../../components/common/RestaurantCard';
+import BottomNav from '../../components/common/BottomNav';
+import Button from '../../components/common/Button';
 
 const WishlistPage = () => {
-  const { favouriteDishes, favouriteRestaurants, toggleWishlistDish, toggleWishlistRestaurant } = useWishlist();
-  const { addToCart } = useCart();
+  const { favouriteDishes, favouriteRestaurants } = useWishlist();
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState('dishes'); // 'dishes' or 'restaurants'
+  const [activeTab, setActiveTab] = useState('dishes');
+  const [selectedDish, setSelectedDish] = useState(null);
+
+  useEffect(() => {
+    const nodes = document.querySelectorAll('.zsubpage .home-reveal');
+    if (!nodes.length) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      nodes.forEach((el) => el.classList.add('home-reveal--visible'));
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('home-reveal--visible');
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.01, rootMargin: '0px 0px 80px 0px' }
+    );
+
+    nodes.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [activeTab, favouriteDishes.length, favouriteRestaurants.length]);
+
+  const totalSaved = favouriteDishes.length + favouriteRestaurants.length;
 
   return (
-    <div style={{ minHeight: '80vh', padding: '40px 0' }}>
-      <div className="container">
-        <div style={{ marginBottom: '28px' }}>
-          <h1 style={{ fontSize: '28px', fontWeight: 800, margin: '0 0 6px 0' }}>
-            My Wishlist & Favorites
-          </h1>
-          <p style={{ color: '#A3A3A3', fontSize: '14px', margin: 0 }}>
-            Your curated collection of beloved dishes and favorite kitchens.
-          </p>
+    <div className="zsubpage zsub-fade-enter">
+      <div className="zprof-mobile-bar">
+        <button
+          type="button"
+          className="zprof-back-btn"
+          onClick={() => navigate('/')}
+          aria-label="Back to home"
+        >
+          <ChevronLeft size={20} />
+        </button>
+        <h1 className="zprof-mobile-title">
+          Saved <span className="zprof-title-accent">Favourites</span>
+        </h1>
+        <span className="zsubpage-count-pill">{totalSaved}</span>
+      </div>
+
+      <div className="container zsubpage-container">
+        {/* Unified Forest-Green Hero Banner (Matches Cart & Orders) */}
+        <div className="zsub-banner zsub-banner--pop">
+          <div className="zsub-banner__row">
+            <span className="zsub-banner__icon">
+              <Sparkles size={16} />
+            </span>
+            <div className="zsub-banner__text">
+              <strong>Your Saved Street Cravings</strong>
+              <span>
+                {favouriteDishes.length} dishes • {favouriteRestaurants.length} local vendors saved
+              </span>
+            </div>
+            <span className="zsub-banner__badge">{totalSaved}</span>
+          </div>
         </div>
 
-        {/* Tab switcher */}
-        <div style={{ display: 'flex', gap: '12px', borderBottom: '1px solid #333333', paddingBottom: '12px', marginBottom: '28px' }}>
+        {/* Segmented Pill Tabs */}
+        <div className="zsubpage-tabs">
           <button
+            type="button"
+            className={`zsubpage-tab ${activeTab === 'dishes' ? 'zsubpage-tab--active' : ''}`}
             onClick={() => setActiveTab('dishes')}
-            style={{
-              backgroundColor: activeTab === 'dishes' ? '#FF7900' : '#1C1C1C',
-              color: activeTab === 'dishes' ? '#FFFFFF' : '#A3A3A3',
-              border: '1px solid #333333',
-              borderRadius: '8px',
-              padding: '8px 18px',
-              fontSize: '13px',
-              fontWeight: 700,
-              cursor: 'pointer'
-            }}
           >
-            Favorite Dishes ({favouriteDishes.length})
+            Dishes ({favouriteDishes.length})
           </button>
           <button
+            type="button"
+            className={`zsubpage-tab ${activeTab === 'restaurants' ? 'zsubpage-tab--active' : ''}`}
             onClick={() => setActiveTab('restaurants')}
-            style={{
-              backgroundColor: activeTab === 'restaurants' ? '#FF7900' : '#1C1C1C',
-              color: activeTab === 'restaurants' ? '#FFFFFF' : '#A3A3A3',
-              border: '1px solid #333333',
-              borderRadius: '8px',
-              padding: '8px 18px',
-              fontSize: '13px',
-              fontWeight: 700,
-              cursor: 'pointer'
-            }}
           >
-            Favorite Kitchens ({favouriteRestaurants.length})
+            Vendors ({favouriteRestaurants.length})
           </button>
         </div>
 
-        {/* Tab 1: Dishes */}
         {activeTab === 'dishes' && (
-          <div>
+          <div className="home-reveal">
             {favouriteDishes.length === 0 ? (
-              <EmptyState
-                icon={Heart}
-                title="Your favorite dishes list is empty"
-                message="Tap the heart icon on any mouthwatering dish to save it here for fast ordering."
-                actionText="Explore Menu Dishes"
-                onAction={() => navigate('/restaurants')}
-              />
+              <div className="zsub-empty-card">
+                <div className="zsub-empty-card__icon">
+                  <Heart size={28} />
+                </div>
+                <h3 className="zsub-empty-card__title">No saved dishes yet</h3>
+                <p className="zsub-empty-card__desc">
+                  Tap the heart icon on any street dish to save it here for 1-tap ordering.
+                </p>
+                <Button variant="primary" size="md" onClick={() => navigate('/')}>
+                  Explore Menu
+                </Button>
+              </div>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '20px' }}>
+              <div key="dishes-grid" className="featured-food-grid home-stagger-grid">
                 {favouriteDishes.map((dish) => (
-                  <div
+                  <FoodCard
                     key={dish._id}
-                    style={{
-                      backgroundColor: '#1C1C1C',
-                      border: '1px solid #333333',
-                      borderRadius: '12px',
-                      overflow: 'hidden',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justifyContent: 'space-between'
+                    item={dish}
+                    restaurant={{
+                      _id: dish.restaurantId,
+                      name: dish.restaurantName || 'Local Street Vendor'
                     }}
-                  >
-                    <div style={{ position: 'relative', height: '160px' }}>
-                      <img
-                        src={dish.image}
-                        alt={dish.name}
-                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                      />
-                      <div style={{ position: 'absolute', top: '10px', left: '10px' }}>
-                        <DietaryBadge isVeg={dish.isVeg} />
-                      </div>
-                      <button
-                        onClick={() => toggleWishlistDish(dish)}
-                        style={{
-                          position: 'absolute',
-                          top: '10px',
-                          right: '10px',
-                          backgroundColor: 'rgba(28, 28, 28, 0.85)',
-                          border: 'none',
-                          borderRadius: '50%',
-                          padding: '6px',
-                          color: '#EF4444',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-
-                    <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '10px', flex: 1, justifyContent: 'space-between' }}>
-                      <div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                          <h4 style={{ margin: 0, fontSize: '15px', color: '#FFFFFF' }}>{dish.name}</h4>
-                          <span style={{ fontSize: '16px', fontWeight: 800, color: '#FF7900' }}>
-                            ₹{dish.discountPrice || dish.price}
-                          </span>
-                        </div>
-                        <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: '#A3A3A3', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                          {dish.description}
-                        </p>
-                      </div>
-
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        fullWidth
-                        icon={ShoppingBag}
-                        onClick={() => addToCart(dish, { _id: dish.restaurantId, name: dish.restaurantName || 'Gourmet Kitchen' })}
-                      >
-                        Add to Cart
-                      </Button>
-                    </div>
-                  </div>
+                    onSelectDish={(item) => setSelectedDish(item)}
+                  />
                 ))}
               </div>
             )}
           </div>
         )}
 
-        {/* Tab 2: Restaurants */}
         {activeTab === 'restaurants' && (
-          <div>
+          <div className="home-reveal">
             {favouriteRestaurants.length === 0 ? (
-              <EmptyState
-                icon={Store}
-                title="No saved restaurants"
-                message="Save restaurants you love to quickly reorder your favorite meals anytime."
-                actionText="Discover Restaurants"
-                onAction={() => navigate('/restaurants')}
-              />
+              <div className="zsub-empty-card">
+                <div className="zsub-empty-card__icon">
+                  <Store size={28} />
+                </div>
+                <h3 className="zsub-empty-card__title">No saved vendors</h3>
+                <p className="zsub-empty-card__desc">
+                  Save your favourite local stalls and redi corners to reorder anytime.
+                </p>
+                <Button variant="primary" size="md" onClick={() => navigate('/restaurants')}>
+                  Discover Vendors
+                </Button>
+              </div>
             ) : (
-              <div className="grid-responsive-cards">
+              <div key="vendors-grid" className="restaurant-grid home-stagger-grid">
                 {favouriteRestaurants.map((rest) => (
                   <RestaurantCard key={rest._id} restaurant={rest} />
                 ))}
@@ -163,7 +149,16 @@ const WishlistPage = () => {
             )}
           </div>
         )}
+
+        <FoodDetailModal
+          isOpen={!!selectedDish}
+          onClose={() => setSelectedDish(null)}
+          dish={selectedDish}
+          restaurant={{ _id: selectedDish?.restaurantId, name: selectedDish?.restaurantName }}
+        />
       </div>
+
+      <BottomNav />
     </div>
   );
 };

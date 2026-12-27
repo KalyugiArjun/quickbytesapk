@@ -1,5 +1,5 @@
 import express from 'express';
-import upload from '../middleware/upload.js';
+import upload, { validateUploadedImage } from '../middleware/upload.js';
 import { protect } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -7,7 +7,7 @@ const router = express.Router();
 // @desc    Upload single image
 // @route   POST /api/upload
 // @access  Private
-router.post('/', protect, upload.single('image'), (req, res) => {
+router.post('/', protect, upload.single('image'), validateUploadedImage, (req, res) => {
   if (!req.file) {
     return res.status(400).json({ success: false, message: 'Please upload an image file' });
   }

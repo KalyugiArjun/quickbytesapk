@@ -24,38 +24,37 @@ export const ToastProvider = ({ children }) => {
   const getToastIcon = (type) => {
     switch (type) {
       case 'success':
-        return <CheckCircle2 size={18} color="#22C55E" />;
+        return <CheckCircle2 size={18} color="#1B873F" />;
       case 'error':
-        return <AlertCircle size={18} color="#EF4444" />;
+        return <AlertCircle size={18} color="#E23744" />;
       case 'warning':
-        return <AlertTriangle size={18} color="#F59E0B" />;
+        return <AlertTriangle size={18} color="#B45309" />;
       default:
-        return <Info size={18} color="#3B82F6" />;
+        return <Info size={18} color="#1D4ED8" />;
     }
   };
 
   const getToastBorder = (type) => {
     switch (type) {
-      case 'success': return '1px solid #22C55E';
-      case 'error': return '1px solid #EF4444';
-      case 'warning': return '1px solid #F59E0B';
-      default: return '1px solid #3B82F6';
+      case 'success': return '1px solid #BBF7D0';
+      case 'error': return '1px solid #FBCFD3';
+      case 'warning': return '1px solid #FDE68A';
+      default: return '1px solid #E5E7EB';
     }
   };
 
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
-      {/* Toast floating container */}
       <div
         style={{
           position: 'fixed',
-          top: '20px',
-          right: '20px',
+          top: '16px',
+          right: '16px',
           zIndex: 99999,
           display: 'flex',
           flexDirection: 'column',
-          gap: '10px',
+          gap: '8px',
           pointerEvents: 'none'
         }}
       >
@@ -64,14 +63,14 @@ export const ToastProvider = ({ children }) => {
             key={toast.id}
             style={{
               pointerEvents: 'auto',
-              minWidth: '280px',
-              maxWidth: '380px',
-              backgroundColor: '#1C1C1C',
-              color: '#FFFFFF',
+              minWidth: '260px',
+              maxWidth: '360px',
+              backgroundColor: '#FFFFFF',
+              color: '#1C1C1C',
               border: getToastBorder(toast.type),
-              boxShadow: '0 8px 24px rgba(0,0,0,0.6)',
-              borderRadius: '8px',
-              padding: '12px 16px',
+              boxShadow: '0 6px 20px rgba(28, 28, 28, 0.1)',
+              borderRadius: '10px',
+              padding: '12px 14px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
@@ -81,14 +80,14 @@ export const ToastProvider = ({ children }) => {
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               {getToastIcon(toast.type)}
-              <span style={{ fontSize: '14px', fontWeight: 500 }}>{toast.message}</span>
+              <span style={{ fontSize: '13px', fontWeight: 500 }}>{toast.message}</span>
             </div>
             <button
               onClick={() => removeToast(toast.id)}
               style={{
                 background: 'transparent',
                 border: 'none',
-                color: '#A3A3A3',
+                color: '#666666',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',

@@ -2,31 +2,29 @@ import nodemailer from 'nodemailer';
 
 // Create reusable transporter with graceful mock fallback
 export const sendEmail = async (options) => {
-  // If SMTP is not properly configured, log to console gracefully
-  const host = process.env.SMTP_HOST;
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
+  const host = process.env.SMTP_HOST || (process.env.EMAIL_USER ? 'smtp.gmail.com' : '');
+  const port = Number(process.env.SMTP_PORT || 587);
+  const user = (process.env.SMTP_USER || process.env.EMAIL_USER || '').trim();
+  const pass = (process.env.SMTP_PASS || process.env.EMAIL_PASS || '').replace(/\s+/g, '');
 
-  if (!host || !user || user === 'test') {
-    console.log(`[QuickBite Email Service: Mock Mode]`);
+  if (!host || !user || !pass || user === 'test') {
+    console.log('[TheQuickBites Email Service: Mock Mode]');
     console.log(`To: ${options.to}`);
     console.log(`Subject: ${options.subject}`);
-    console.log(`Message Preview: ${options.text || options.html?.slice(0, 100)}...`);
+    console.log(`Message Preview: ${options.text || options.html?.slice(0, 120)}...`);
     return { success: true, mocked: true };
   }
 
   try {
     const transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: process.env.SMTP_PORT || 587,
-      auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS
-      }
+      host,
+      port,
+      secure: port === 465,
+      auth: { user, pass }
     });
 
     const message = {
-      from: `${process.env.FROM_NAME || 'QuickBite'} <${process.env.FROM_EMAIL || 'noreply@quickbite.com'}>`,
+      from: `${process.env.FROM_NAME || 'TheQuickBites'} <${process.env.FROM_EMAIL || user}>`,
       to: options.to,
       subject: options.subject,
       text: options.text,
@@ -34,10 +32,10 @@ export const sendEmail = async (options) => {
     };
 
     const info = await transporter.sendMail(message);
-    console.log(`[QuickBite Email Sent]: %s`, info.messageId);
-    return { success: true, messageId: info.messageId };
+    console.log('[TheQuickBites Email Sent]: %s', info.messageId);
+    return { success: true, mocked: false, messageId: info.messageId };
   } catch (error) {
-    console.warn(`[QuickBite Email Failed]: ${error.message} - falling back gracefully.`);
+    console.warn(`[TheQuickBites Email Failed]: ${error.message}`);
     return { success: false, error: error.message };
   }
 };

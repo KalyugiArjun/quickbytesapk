@@ -1,44 +1,76 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, Power, Search, Leaf, Star } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  ChevronLeft,
+  Plus,
+  Edit2,
+  Trash2,
+  Search,
+  Camera,
+  UtensilsCrossed,
+  X
+} from 'lucide-react';
 import api from '../../services/api';
 import Button from '../../components/common/Button';
 import Modal from '../../components/common/Modal';
 import { DietaryBadge } from '../../components/common/Badge';
 import { Skeleton } from '../../components/common/Skeleton';
 import { useToast } from '../../context/ToastContext';
+import { compressImageFile } from '../../utils/imageCompress';
+
+const CATEGORY_PRESETS = [
+  'Maggi & Noodles',
+  'Momos & Chinese',
+  'Fulki & Chaat',
+  'Samosa & Kachori',
+  'Chai & Lassi',
+  'Biryani & Pulao',
+  'Desi Burger & Rolls',
+  'Desi Sweets'
+];
 
 const VendorMenuManagement = () => {
   const { showToast } = useToast();
-  const [restaurant, setRestaurant] = useState(null);
+  const navigate = useNavigate();
+  const fileInputRef = useRef(null);
+
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [stockFilter, setStockFilter] = useState('all');
 
-  // Add / Edit Modal State
+  // Add / Edit Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
   const [saving, setSaving] = useState(false);
+
+  // In-app Delete Confirm Modal (APK safe)
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Form State
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
   const [discountPrice, setDiscountPrice] = useState('');
+  const [portionSize, setPortionSize] = useState('1 Plate');
   const [image, setImage] = useState('');
-  const [isVeg, setIsVeg] = useState(false);
-  const [categoryName, setCategoryName] = useState('Chef Specials');
+  const [isVeg, setIsVeg] = useState(true);
+  const [categoryName, setCategoryName] = useState('Maggi & Noodles');
   const [spicyLevel, setSpicyLevel] = useState('medium');
-  const [preparationTime, setPreparationTime] = useState('20');
+  const [preparationTime, setPreparationTime] = useState('10');
   const [isBestseller, setIsBestseller] = useState(false);
+  const [addOns, setAddOns] = useState([]);
+  const [newAddonName, setNewAddonName] = useState('');
+  const [newAddonPrice, setNewAddonPrice] = useState('');
 
   const fetchMenu = async () => {
     try {
       const resRest = await api.get('/restaurants/vendor/me');
-      if (resRest.data.success) {
-        setRestaurant(resRest.data.restaurant);
-        const resMenu = await api.get(`/menu/restaurant/${resRest.data.restaurant._id}`);
-        if (resMenu.data.success) {
-          setItems(resMenu.data.items);
+      if (resRest.data?.success && resRest.data.restaurant) {
+        const resMenu = await api.get(`/menu/restaurant/${resRest.data.restaurant._id}?includeUnavailable=true`);
+        if (resMenu.data?.success) {
+          setItems(resMenu.data.items || []);
         }
       }
     } catch (err) {
@@ -58,34 +90,73 @@ const VendorMenuManagement = () => {
     setDescription('');
     setPrice('');
     setDiscountPrice('');
+    setPortionSize('1 Plate');
     setImage('');
-    setIsVeg(false);
-    setCategoryName('Chef Specials');
+    setIsVeg(true);
+    setCategoryName('Maggi & Noodles');
     setSpicyLevel('medium');
-    setPreparationTime('20');
+    setPreparationTime('10');
     setIsBestseller(false);
+    setAddOns([]);
+    setNewAddonName('');
+    setNewAddonPrice('');
     setIsModalOpen(true);
   };
 
   const openEditModal = (item) => {
     setEditingItem(item);
-    setName(item.name);
-    setDescription(item.description);
-    setPrice(item.price.toString());
-    setDiscountPrice(item.discountPrice ? item.discountPrice.toString() : '');
-    setImage(item.image);
-    setIsVeg(item.isVeg);
-    setCategoryName(item.categoryName || 'Chef Specials');
+    setName(item.name || '');
+    setDescription(item.description || '');
+    setPrice(String(item.price ?? ''));
+    setDiscountPrice(item.discountPrice ? String(item.discountPrice) : '');
+    setPortionSize(item.portionSize || '1 Plate');
+    setImage(item.image || '');
+    setIsVeg(Boolean(item.isVeg));
+    setCategoryName(item.categoryName || 'Maggi & Noodles');
     setSpicyLevel(item.spicyLevel || 'medium');
-    setPreparationTime((item.preparationTime || 20).toString());
-    setIsBestseller(item.isBestseller || false);
+    setPreparationTime(String(item.preparationTime ?? 10));
+    setIsBestseller(Boolean(item.isBestseller));
+    setAddOns(Array.isArray(item.addOns) ? item.addOns : []);
+    setNewAddonName('');
+    setNewAddonPrice('');
     setIsModalOpen(true);
+  };
+
+  const handleDishImageUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('Please select a valid image file', 'warning');
+      return;
+    }
+    try {
+      const compressed = await compressImageFile(file, {
+        maxWidth: 700,
+        maxHeight: 500,
+        quality: 0.8
+      });
+      setImage(compressed);
+      showToast('Dish photo ready!', 'success');
+    } catch {
+      showToast('Failed to process image', 'error');
+    }
+  };
+
+  const handleAddAddon = () => {
+    if (!newAddonName.trim() || !newAddonPrice) return;
+    setAddOns((prev) => [
+      ...prev,
+      { name: newAddonName.trim(), price: Math.max(0, Number(newAddonPrice) || 0) }
+    ]);
+    setNewAddonName('');
+    setNewAddonPrice('');
   };
 
   const handleSaveItem = async (e) => {
     e.preventDefault();
     if (!name.trim() || !price || !description.trim()) {
-      showToast('Please fill out all required fields.', 'warning');
+      showToast('Please enter dish name, price, and description.', 'warning');
       return;
     }
 
@@ -96,20 +167,24 @@ const VendorMenuManagement = () => {
         description: description.trim(),
         price: Number(price),
         discountPrice: discountPrice ? Number(discountPrice) : null,
-        image: image.trim() || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80',
+        portionSize: portionSize.trim() || '1 Plate',
+        image:
+          image.trim() ||
+          'https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=600&q=80',
         isVeg: Boolean(isVeg),
-        categoryName,
+        categoryName: categoryName.trim() || 'Chef Special',
         spicyLevel,
-        preparationTime: Number(preparationTime) || 20,
+        preparationTime: Math.max(1, Number(preparationTime) || 10),
+        addOns,
         isBestseller: Boolean(isBestseller)
       };
 
       if (editingItem) {
         await api.put(`/menu/${editingItem._id}`, payload);
-        showToast('Dish updated successfully!', 'success');
+        showToast('Dish updated & live on HomePage!', 'success');
       } else {
         await api.post('/menu', payload);
-        showToast('New dish added to menu!', 'success');
+        showToast('New dish published to your stall!', 'success');
       }
 
       setIsModalOpen(false);
@@ -124,279 +199,455 @@ const VendorMenuManagement = () => {
   const handleToggleAvailability = async (itemId) => {
     try {
       const res = await api.patch(`/menu/${itemId}/toggle-availability`);
-      if (res.data.success) {
+      if (res.data?.success) {
         showToast(res.data.message, 'info');
         setItems((prev) =>
-          prev.map((i) => (i._id === itemId ? { ...i, isAvailable: res.data.item.isAvailable } : i))
+          prev.map((i) =>
+            i._id === itemId ? { ...i, isAvailable: res.data.item.isAvailable } : i
+          )
         );
       }
-    } catch (err) {
-      showToast('Failed to toggle availability', 'error');
+    } catch {
+      showToast('Failed to toggle stock status', 'error');
     }
   };
 
-  const handleDeleteItem = async (itemId) => {
-    const confirm = window.confirm('Are you sure you want to delete this menu dish?');
-    if (!confirm) return;
-
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await api.delete(`/menu/${itemId}`);
+      await api.delete(`/menu/${deleteTarget._id}`);
       showToast('Dish removed from menu', 'info');
-      setItems((prev) => prev.filter((i) => i._id !== itemId));
-    } catch (err) {
-      showToast('Failed to delete item', 'error');
+      setItems((prev) => prev.filter((i) => i._id !== deleteTarget._id));
+      setDeleteTarget(null);
+    } catch {
+      showToast('Failed to delete dish', 'error');
+    } finally {
+      setDeleting(false);
     }
   };
 
-  const filteredItems = items.filter((i) =>
-    i.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    i.categoryName?.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredItems = items.filter((i) => {
+    const matchText =
+      i.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      i.categoryName?.toLowerCase().includes(searchTerm.toLowerCase());
+    if (!matchText) return false;
+    if (stockFilter === 'in_stock') return i.isAvailable;
+    if (stockFilter === 'out_of_stock') return !i.isAvailable;
+    if (stockFilter === 'bestseller') return i.isBestseller;
+    return true;
+  });
 
   return (
-    <div style={{ padding: '30px', maxWidth: '1200px' }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '16px', marginBottom: '24px' }}>
-        <div>
-          <h1 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 6px 0' }}>
-            Menu Catalog Management
-          </h1>
-          <p style={{ color: '#A3A3A3', fontSize: '14px', margin: 0 }}>
-            Add new dishes, modify prices, toggle out-of-stock items, and organize categories.
-          </p>
-        </div>
+    <div className="zsubpage zsub-fade-enter zvendor-page">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        style={{ display: 'none' }}
+        onChange={handleDishImageUpload}
+      />
 
-        <Button variant="primary" icon={Plus} onClick={openAddModal}>
-          Add New Dish
-        </Button>
+      <div className="zprof-mobile-bar">
+        <button
+          type="button"
+          className="zprof-back-btn"
+          onClick={() => navigate('/vendor/dashboard')}
+          aria-label="Back"
+        >
+          <ChevronLeft size={20} />
+        </button>
+        <h1 className="zprof-mobile-title">
+          Menu <span className="zprof-title-accent">Catalog</span>
+        </h1>
+        <button
+          type="button"
+          className="zvendor-add-circle-btn"
+          onClick={openAddModal}
+          aria-label="Add new dish"
+        >
+          <Plus size={18} />
+        </button>
       </div>
 
-      {/* Search Bar */}
-      <div style={{ marginBottom: '20px', maxWidth: '360px', position: 'relative' }}>
-        <Search size={16} color="#A3A3A3" style={{ position: 'absolute', left: '12px', top: '12px' }} />
-        <input
-          type="text"
-          placeholder="Search by dish name or category..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          style={{
-            width: '100%',
-            backgroundColor: '#1C1C1C',
-            border: '1px solid #333333',
-            borderRadius: '8px',
-            padding: '10px 14px 10px 38px',
-            color: '#FFFFFF',
-            fontSize: '13px',
-            outline: 'none'
-          }}
-        />
-      </div>
+      <div className="container zsubpage-container home-stagger-grid">
+        {/* Search & Quick Add Toolbar */}
+        <div className="zvendor-menu-toolbar">
+          <div className="zvendor-search-wrap">
+            <Search size={16} color="#5C625E" />
+            <input
+              type="text"
+              placeholder="Search your dishes or category..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
 
-      {/* Menu Items Table / Grid */}
-      {loading ? (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '18px' }}>
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} height="220px" borderRadius="12px" />
-          ))}
+          <Button variant="primary" size="sm" icon={Plus} onClick={openAddModal}>
+            Add New Dish
+          </Button>
         </div>
-      ) : filteredItems.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '60px 20px', color: '#A3A3A3', backgroundColor: '#1C1C1C', borderRadius: '12px', border: '1px solid #333333' }}>
-          No items found. Click "Add New Dish" to expand your catalog.
-        </div>
-      ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '18px' }}>
-          {filteredItems.map((dish) => (
-            <div
-              key={dish._id}
-              style={{
-                backgroundColor: '#1C1C1C',
-                border: dish.isAvailable ? '1px solid #333333' : '1px dashed #EF4444',
-                borderRadius: '12px',
-                overflow: 'hidden',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                opacity: dish.isAvailable ? 1 : 0.65
-              }}
+
+        {/* Stock & Bestseller Filter Pills */}
+        <div className="zsubpage-tabs">
+          {[
+            { key: 'all', label: `All (${items.length})` },
+            { key: 'in_stock', label: 'In Stock' },
+            { key: 'out_of_stock', label: 'Out of Stock' },
+            { key: 'bestseller', label: 'Bestsellers' }
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setStockFilter(tab.key)}
+              className={`zsubpage-tab ${stockFilter === tab.key ? 'zsubpage-tab--active' : ''}`}
             >
-              <div style={{ position: 'relative', height: '140px' }}>
-                <img
-                  src={dish.image}
-                  alt={dish.name}
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                />
-                <div style={{ position: 'absolute', top: '8px', left: '8px' }}>
-                  <DietaryBadge isVeg={dish.isVeg} />
-                </div>
-                {!dish.isAvailable && (
-                  <div style={{ position: 'absolute', top: '8px', right: '8px', backgroundColor: '#EF4444', color: '#FFF', fontSize: '10px', fontWeight: 800, padding: '2px 6px', borderRadius: '4px' }}>
-                    OUT OF STOCK
-                  </div>
-                )}
-              </div>
-
-              <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                  <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#FFFFFF' }}>{dish.name}</h4>
-                  <span style={{ fontSize: '15px', fontWeight: 800, color: '#FF7900' }}>₹{dish.discountPrice || dish.price}</span>
-                </div>
-
-                <span style={{ fontSize: '11px', color: '#A3A3A3', textTransform: 'uppercase', fontWeight: 600 }}>
-                  {dish.categoryName || 'Chef Special'} • {dish.preparationTime}m
-                </span>
-
-                <p style={{ margin: 0, fontSize: '12px', color: '#737373', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                  {dish.description}
-                </p>
-
-                {/* Actions */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid #2E2E2E' }}>
-                  <button
-                    onClick={() => handleToggleAvailability(dish._id)}
-                    style={{
-                      backgroundColor: dish.isAvailable ? 'rgba(34, 197, 94, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                      color: dish.isAvailable ? '#4ADE80' : '#F87171',
-                      border: 'none',
-                      borderRadius: '6px',
-                      padding: '4px 8px',
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      cursor: 'pointer'
-                    }}
-                  >
-                    {dish.isAvailable ? 'In Stock' : 'Out of Stock'}
-                  </button>
-
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <button
-                      onClick={() => openEditModal(dish)}
-                      style={{ background: '#242424', border: '1px solid #333333', color: '#FFFFFF', borderRadius: '6px', padding: '6px', cursor: 'pointer' }}
-                    >
-                      <Edit2 size={13} />
-                    </button>
-                    <button
-                      onClick={() => handleDeleteItem(dish._id)}
-                      style={{ background: '#242424', border: '1px solid #333333', color: '#EF4444', borderRadius: '6px', padding: '6px', cursor: 'pointer' }}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
+              {tab.label}
+            </button>
           ))}
         </div>
-      )}
+
+        {loading ? (
+          <div className="zvendor-menu-grid">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Skeleton key={i} height="220px" borderRadius="18px" />
+            ))}
+          </div>
+        ) : filteredItems.length === 0 ? (
+          <div className="zsub-empty-card">
+            <div className="zsub-empty-card__icon">
+              <UtensilsCrossed size={28} />
+            </div>
+            <h3 className="zsub-empty-card__title">No dishes added yet</h3>
+            <p className="zsub-empty-card__desc">
+              Apne stall ki dishes photo, price aur prep time ke saath add karein — yeh seedha
+              Customer HomePage par dikhengi!
+            </p>
+            <Button variant="primary" icon={Plus} onClick={openAddModal}>
+              Add First Dish
+            </Button>
+          </div>
+        ) : (
+          <div className="zvendor-menu-grid">
+            {filteredItems.map((dish) => (
+              <div
+                key={dish._id}
+                className={`zvendor-dish-card ${
+                  dish.isAvailable ? '' : 'zvendor-dish-card--out'
+                }`}
+              >
+                <div className="zvendor-dish-media">
+                  <img
+                    src={dish.image}
+                    alt={dish.name}
+                    onError={(e) => {
+                      e.currentTarget.src =
+                        'https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=600&q=80';
+                    }}
+                  />
+                  <div className="zvendor-dish-badge-tl">
+                    <DietaryBadge isVeg={dish.isVeg} />
+                  </div>
+                  {!dish.isAvailable && (
+                    <span className="zvendor-dish-out-badge">OUT OF STOCK</span>
+                  )}
+                </div>
+
+                <div className="zvendor-dish-body">
+                  <div className="zvendor-dish-top">
+                    <h4>{dish.name}</h4>
+                    <div className="zvendor-dish-prices">
+                      <strong>₹{dish.discountPrice || dish.price}</strong>
+                      {dish.discountPrice && dish.discountPrice < dish.price && (
+                        <span>₹{dish.price}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <small className="zvendor-dish-meta">
+                    {dish.categoryName || 'Chef Special'} • {dish.preparationTime || 10} min
+                  </small>
+
+                  <p className="zvendor-dish-desc">{dish.description}</p>
+
+                  <div className="zvendor-dish-actions">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleAvailability(dish._id)}
+                      className={`zvendor-stock-btn ${
+                        dish.isAvailable ? 'zvendor-stock-btn--in' : 'zvendor-stock-btn--out'
+                      }`}
+                    >
+                      {dish.isAvailable ? 'In Stock' : 'Out of Stock'}
+                    </button>
+
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(dish)}
+                        className="zvendor-icon-btn"
+                        aria-label="Edit dish"
+                      >
+                        <Edit2 size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(dish)}
+                        className="zvendor-icon-btn zvendor-icon-btn--danger"
+                        aria-label="Delete dish"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Add / Edit Dish Modal */}
       <Modal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title={editingItem ? 'Edit Menu Dish' : 'Add New Dish to Menu'}
+        title={editingItem ? 'Edit Dish' : 'Add Dish to Stall'}
       >
-        <form onSubmit={handleSaveItem} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div>
-            <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Dish Name *</label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Royal Chicken Dum Biryani"
-              style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
-            />
-          </div>
-
-          <div>
-            <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Description *</label>
-            <textarea
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Describe the flavors, spices, and ingredients..."
-              style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
-            />
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-            <div>
-              <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Price (₹) *</label>
-              <input
-                type="number"
-                value={price}
-                onChange={(e) => setPrice(e.target.value)}
-                placeholder="299"
-                style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
+        <form onSubmit={handleSaveItem} className="zprof-modal-form">
+          <div className="qb-field">
+            <label className="qb-field__label">Dish Photo</label>
+            <div className="zvendor-logo-row">
+              <img
+                src={
+                  image ||
+                  'https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=400&q=80'
+                }
+                alt="Dish preview"
+                className="zvendor-logo-thumb"
               />
+              <div className="zvendor-logo-actions">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  icon={Camera}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  Upload Dish Photo
+                </Button>
+                <small>Camera ya gallery se photo chunein</small>
+              </div>
             </div>
-            <div>
-              <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Discount Price (₹)</label>
-              <input
-                type="number"
-                value={discountPrice}
-                onChange={(e) => setDiscountPrice(e.target.value)}
-                placeholder="249"
-                style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Food Image URL</label>
             <input
               type="text"
               value={image}
               onChange={(e) => setImage(e.target.value)}
-              placeholder="https://images.unsplash.com/..."
-              style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
+              placeholder="Or paste photo URL..."
+              className="qb-field__input qb-field__input--plain"
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-            <div>
-              <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Category</label>
-              <input
-                type="text"
-                value={categoryName}
-                onChange={(e) => setCategoryName(e.target.value)}
-                placeholder="e.g. Biryani & Bowls"
-                style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
-              />
-            </div>
-            <div>
-              <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Prep Time (mins)</label>
+          <div className="qb-field">
+            <label className="qb-field__label">Dish Name *</label>
+            <input
+              type="text"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Cheese Masala Maggi"
+              className="qb-field__input qb-field__input--plain"
+            />
+          </div>
+
+          <div className="qb-field">
+            <label className="qb-field__label">Description *</label>
+            <textarea
+              rows={2}
+              required
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Swad, spices aur plate size batayein..."
+              className="zcheckout-custom-textarea"
+            />
+          </div>
+
+          <div className="zpartner-row-2">
+            <div className="qb-field">
+              <label className="qb-field__label">Original Price (₹) *</label>
               <input
                 type="number"
-                value={preparationTime}
-                onChange={(e) => setPreparationTime(e.target.value)}
-                placeholder="20"
-                style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
+                required
+                min={1}
+                value={price}
+                onChange={(e) => setPrice(e.target.value)}
+                placeholder="80"
+                className="qb-field__input qb-field__input--plain"
+              />
+            </div>
+            <div className="qb-field">
+              <label className="qb-field__label">Offer Price (₹)</label>
+              <input
+                type="number"
+                min={1}
+                value={discountPrice}
+                onChange={(e) => setDiscountPrice(e.target.value)}
+                placeholder="Optional e.g. 60"
+                className="qb-field__input qb-field__input--plain"
               />
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '20px', alignItems: 'center' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: '#FFFFFF', cursor: 'pointer' }}>
+          <div className="zpartner-row-2">
+            <div className="qb-field">
+              <label className="qb-field__label">Category</label>
+              <select
+                value={categoryName}
+                onChange={(e) => setCategoryName(e.target.value)}
+                className="qb-field__input qb-field__input--plain"
+              >
+                {CATEGORY_PRESETS.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="qb-field">
+              <label className="qb-field__label">Quantity / Portion Size</label>
+              <input
+                type="text"
+                value={portionSize}
+                onChange={(e) => setPortionSize(e.target.value)}
+                placeholder="e.g. 12 Pieces, Full Plate"
+                className="qb-field__input qb-field__input--plain"
+              />
+            </div>
+          </div>
+
+          <div className="zpartner-row-2">
+            <div className="qb-field">
+              <label className="qb-field__label">Prep Time (mins)</label>
+              <input
+                type="number"
+                min={1}
+                value={preparationTime}
+                onChange={(e) => setPreparationTime(e.target.value)}
+                className="qb-field__input qb-field__input--plain"
+              />
+            </div>
+            <div className="qb-field">
+              <label className="qb-field__label">Spice Level</label>
+              <select
+                value={spicyLevel}
+                onChange={(e) => setSpicyLevel(e.target.value)}
+                className="qb-field__input qb-field__input--plain"
+              >
+                <option value="none">None / Sweet</option>
+                <option value="mild">Mild</option>
+                <option value="medium">Medium</option>
+                <option value="spicy">Teekha / Spicy</option>
+                <option value="extra_spicy">Extra Spicy</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Dynamic Add-ons Editor */}
+          <div className="zvendor-modal-box">
+            <strong className="zvendor-modal-heading">Extra Add-ons (Optional)</strong>
+            {addOns.map((a, idx) => (
+              <div key={idx} className="ztrack-bill__row" style={{ alignItems: 'center' }}>
+                <span>
+                  {a.name} (+₹{a.price})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAddOns((prev) => prev.filter((_, i) => i !== idx))}
+                  className="zcheckout-clear-custom"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            ))}
+            <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
+              <input
+                type="text"
+                placeholder="e.g. Extra Cheese"
+                value={newAddonName}
+                onChange={(e) => setNewAddonName(e.target.value)}
+                className="zcart-coupon-input"
+              />
+              <input
+                type="number"
+                placeholder="₹20"
+                value={newAddonPrice}
+                onChange={(e) => setNewAddonPrice(e.target.value)}
+                className="zcart-coupon-input"
+                style={{ maxWidth: '72px' }}
+              />
+              <Button type="button" variant="outline" size="sm" onClick={handleAddAddon}>
+                Add
+              </Button>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
+            <label className="zvendor-check-label">
               <input
                 type="checkbox"
                 checked={isVeg}
                 onChange={(e) => setIsVeg(e.target.checked)}
               />
-              Pure Vegetarian Dish
+              Pure Veg Dish
             </label>
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: '#FFFFFF', cursor: 'pointer' }}>
+            <label className="zvendor-check-label">
               <input
                 type="checkbox"
                 checked={isBestseller}
                 onChange={(e) => setIsBestseller(e.target.checked)}
               />
-              Mark as Bestseller
+              Mark Bestseller
             </label>
           </div>
 
-          <Button variant="primary" type="submit" loading={saving} style={{ marginTop: '8px' }}>
-            {editingItem ? 'Save Updates' : 'Publish Dish to Menu'}
-          </Button>
+          <div className="zvendor-modal-sticky-footer">
+            <Button variant="primary" type="submit" fullWidth loading={saving}>
+              {editingItem ? 'Save Dish Updates' : 'Publish Dish Live'}
+            </Button>
+          </div>
         </form>
+      </Modal>
+
+      {/* In-App Delete Confirmation Modal */}
+      <Modal
+        isOpen={!!deleteTarget}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        title="Delete this dish?"
+        maxWidth="390px"
+      >
+        <div className="zprof-modal-form">
+          <p className="zprof-modal-muted">
+            Are you sure you want to remove <strong>{deleteTarget?.name}</strong> from your stall menu?
+          </p>
+          <div className="qb-replace-modal__actions">
+            <Button
+              variant="outline"
+              fullWidth
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+            >
+              Keep
+            </Button>
+            <Button
+              variant="danger"
+              fullWidth
+              loading={deleting}
+              onClick={handleConfirmDelete}
+            >
+              Delete
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

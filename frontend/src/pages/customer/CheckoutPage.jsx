@@ -1,94 +1,388 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import confetti from 'canvas-confetti';
 import {
+  ChevronLeft,
   CreditCard,
   Banknote,
   Wallet,
   QrCode,
   MapPin,
-  Clock,
-  ShieldCheck,
+  Navigation,
+  Loader2,
   CheckCircle2,
   Tag,
   Bike,
   Store,
-  Plus
+  Plus,
+  Minus,
+  ShoppingBag,
+  Phone,
+  FileText,
+  ArrowRight,
+  X
 } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
+import { useLocationContext } from '../../context/LocationContext';
 import { useToast } from '../../context/ToastContext';
 import api from '../../services/api';
 import Button from '../../components/common/Button';
 import Modal from '../../components/common/Modal';
+import BottomNav from '../../components/common/BottomNav';
+import { DietaryBadge } from '../../components/common/Badge';
+
+const QUICK_NOTES = [
+  'Call on arrival',
+  'Extra teekha / spicy',
+  'Pack green chutney separately',
+  'Leave at gate'
+];
+
+const parseNominatimAddress = (data) => {
+  const addr = data?.address || {};
+  const streetParts = [
+    addr.house_number,
+    addr.road || addr.pedestrian || addr.neighbourhood || addr.suburb || addr.locality,
+    addr.suburb && addr.suburb !== addr.road ? addr.suburb : ''
+  ].filter(Boolean);
+
+  const uniqueStreet = [...new Set(streetParts)].join(', ');
+  const city =
+    addr.city || addr.town || addr.village || addr.state_district || addr.county || '';
+  const state = addr.state || '';
+  const zipCode = addr.postcode || '';
+
+  return {
+    street: uniqueStreet || data?.display_name?.split(',').slice(0, 2).join(', ').trim() || '',
+    city,
+    state,
+    zipCode
+  };
+};
+
+const fetchIpFallbackLocation = async () => {
+  const endpoints = ['https://ipwho.is/', 'https://ipapi.co/json/'];
+  for (const url of endpoints) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (data && data.success !== false && (data.city || data.region)) {
+        return {
+          street: [data.city, data.region].filter(Boolean).join(', '),
+          city: data.city || '',
+          state: data.region || '',
+          zipCode: data.postal || ''
+        };
+      }
+    } catch {
+      // Try next fallback
+    }
+  }
+  return null;
+};
 
 const CheckoutPage = () => {
-  const { items, restaurant, subtotal, deliveryFee, tax, discount, coupon, total, clearCart, applyCoupon } = useCart();
-  const { user, isAuthenticated } = useAuth();
+  const {
+    items,
+    restaurant,
+    itemCount,
+    subtotal,
+    deliveryFee,
+    tax,
+    discount,
+    coupon,
+    updateQuantity,
+    clearCart,
+    applyCoupon,
+    removeCoupon
+  } = useCart();
+  const { user, setUser, isAuthenticated } = useAuth();
+  const { currentLocation, updateLocation } = useLocationContext();
   const { showToast } = useToast();
+  const idempotencyKeyRef = useRef(
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `qb-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  );
   const navigate = useNavigate();
 
-  // Delivery vs Pickup
-  const [deliveryType, setDeliveryType] = useState('delivery'); // 'delivery' or 'pickup'
+  const savedAddresses = user?.addresses || [];
+  const defaultIdx = Math.max(
+    0,
+    savedAddresses.findIndex((a) => a.isDefault)
+  );
+  const initialAddr = savedAddresses[defaultIdx] || null;
 
-  // Address selection / input
-  const defaultAddress = user?.addresses?.find((a) => a.isDefault) || user?.addresses?.[0];
-  const [selectedAddressIndex, setSelectedAddressIndex] = useState(0);
-  const [street, setStreet] = useState(defaultAddress?.street || 'Flat 402, Lotus Residency, Central Avenue, Powai');
-  const [city, setCity] = useState(defaultAddress?.city || 'Mumbai');
-  const [zipCode, setZipCode] = useState(defaultAddress?.zipCode || '400076');
-  const [phone, setPhone] = useState(user?.phone || '+91 98765 43210');
+  // Delivery vs Self Pickup
+  const [deliveryType, setDeliveryType] = useState('delivery');
+  const [selectedAddressIdx, setSelectedAddressIdx] = useState(
+    savedAddresses.length > 0 ? defaultIdx : -1
+  );
+
+  const fallbackCity =
+    initialAddr?.city ||
+    (currentLocation ? currentLocation.split(',')[0].trim() : '');
+
+  // Auto-detected or saved base address
+  const [street, setStreet] = useState(initialAddr?.street || '');
+  const [city, setCity] = useState(fallbackCity);
+  const [stateName, setStateName] = useState(initialAddr?.state || '');
+  const [zipCode, setZipCode] = useState(initialAddr?.zipCode || '');
+  const [phone, setPhone] = useState(user?.phone || '');
+  // Optional user-entered custom location — if filled, delivery goes to THIS address!
+  const [customAddress, setCustomAddress] = useState('');
   const [orderNotes, setOrderNotes] = useState('');
+  const [locating, setLocating] = useState(false);
+  const [locationSource, setLocationSource] = useState(
+    initialAddr ? `${initialAddr.label || 'Saved'} Address` : ''
+  );
 
-  // Add Address Modal
+  // Add Saved Address Modal
   const [isAddAddrModalOpen, setIsAddAddrModalOpen] = useState(false);
   const [newLabel, setNewLabel] = useState('Home');
   const [newStreet, setNewStreet] = useState('');
-  const [newCity, setNewCity] = useState('Mumbai');
-  const [newZip, setNewZip] = useState('400001');
+  const [newCity, setNewCity] = useState(fallbackCity || 'Lucknow');
+  const [newState, setNewState] = useState('Uttar Pradesh');
+  const [newZip, setNewZip] = useState('');
+  const [savingAddr, setSavingAddr] = useState(false);
 
   // Payment method
-  const [paymentMethod, setPaymentMethod] = useState('COD'); // COD, UPI, CARD, WALLET
+  const [paymentMethod, setPaymentMethod] = useState('COD');
   const [upiId, setUpiId] = useState('');
   const [cardNumber, setCardNumber] = useState('');
   const [cardExpiry, setCardExpiry] = useState('');
   const [cardCvv, setCardCvv] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Available coupons
-  const availableCoupons = [
-    { code: 'QUICKBITE50', label: '50% OFF up to ₹150', min: 199 },
-    { code: 'MOJKARO', label: 'Flat ₹100 Instant Savings', min: 349 },
-    { code: 'FEAST20', label: '20% OFF Group Orders', min: 499 }
-  ];
+  // Coupons
+  const [availableCoupons, setAvailableCoupons] = useState([]);
+  const [couponInput, setCouponInput] = useState('');
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
+  const [showAllCoupons, setShowAllCoupons] = useState(false);
 
-  if (items.length === 0) {
-    return (
-      <div className="container" style={{ padding: '80px 20px', textAlign: 'center' }}>
-        <h2>Your cart is empty</h2>
-        <p style={{ color: '#A3A3A3', marginBottom: '20px' }}>Add some delicious items first!</p>
-        <Button variant="primary" onClick={() => navigate('/restaurants')}>
-          Browse Menu
-        </Button>
-      </div>
-    );
-  }
+  // Wallet Top-up Modal
+  const walletBalance = Number(user?.walletBalance ?? 0);
+  const [isTopupOpen, setIsTopupOpen] = useState(false);
+  const [topupAmount, setTopupAmount] = useState(200);
+  const [toppingUp, setToppingUp] = useState(false);
 
-  const effectiveDeliveryFee = deliveryType === 'pickup' ? 0 : deliveryFee;
-  const finalTotal = Math.max(0, subtotal + effectiveDeliveryFee + tax - discount);
+  const applyDetectedFields = useCallback(
+    (loc, sourceLabel = 'GPS Auto-Detected', announce = true) => {
+      if (!loc) return;
+      if (loc.street) setStreet(loc.street);
+      if (loc.city) setCity(loc.city);
+      if (loc.state) setStateName(loc.state);
+      if (loc.zipCode) setZipCode(loc.zipCode);
+      setSelectedAddressIdx(-1);
+      setLocationSource(sourceLabel);
 
-  const handleAddNewAddress = (e) => {
+      const formattedLoc =
+        [loc.street, loc.city].filter(Boolean).join(', ') +
+        (loc.zipCode ? ` - ${loc.zipCode}` : '');
+      if (formattedLoc) {
+        updateLocation(formattedLoc);
+      }
+      if (announce) {
+        showToast('Current GPS location detected!', 'success');
+      }
+    },
+    [showToast, updateLocation]
+  );
+
+  const handleDetectLocation = useCallback(
+    async ({ silent = false } = {}) => {
+      setLocating(true);
+
+      const finishWithIpFallback = async () => {
+        const ipLoc = await fetchIpFallbackLocation();
+        setLocating(false);
+        if (ipLoc) {
+          applyDetectedFields(ipLoc, 'Network Auto-Detected', !silent);
+        } else if (!silent) {
+          showToast('GPS detect nahi ho paya. Neeche apna address daal sakte hain.', 'warning');
+        }
+      };
+
+      if (navigator.geolocation && window.isSecureContext) {
+        navigator.geolocation.getCurrentPosition(
+          async (pos) => {
+            const { latitude, longitude } = pos.coords;
+            try {
+              const res = await fetch(
+                `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}&addressdetails=1`,
+                { headers: { Accept: 'application/json' } }
+              );
+              if (res.ok) {
+                const data = await res.json();
+                const parsed = parseNominatimAddress(data);
+                applyDetectedFields(parsed, 'GPS Auto-Detected', !silent);
+              } else {
+                await finishWithIpFallback();
+                return;
+              }
+            } catch {
+              await finishWithIpFallback();
+              return;
+            } finally {
+              setLocating(false);
+            }
+          },
+          () => {
+            finishWithIpFallback();
+          },
+          { enableHighAccuracy: true, timeout: 7000 }
+        );
+        return;
+      }
+
+      await finishWithIpFallback();
+    },
+    [applyDetectedFields, showToast]
+  );
+
+  useEffect(() => {
+    api
+      .get('/coupons')
+      .then((res) => {
+        if (res.data?.success) {
+          setAvailableCoupons(res.data.coupons || []);
+        }
+      })
+      .catch(() => setAvailableCoupons([]));
+  }, []);
+
+  // Auto-detect GPS on mount if no saved address
+  useEffect(() => {
+    if (savedAddresses.length > 0 && !street) {
+      const idx = Math.max(0, savedAddresses.findIndex((a) => a.isDefault));
+      const picked = savedAddresses[idx] || savedAddresses[0];
+      setSelectedAddressIdx(idx);
+      setStreet(picked.street || '');
+      setCity(picked.city || '');
+      setStateName(picked.state || '');
+      setZipCode(picked.zipCode || '');
+      setLocationSource(`${picked.label || 'Saved'} Address`);
+    } else if (savedAddresses.length === 0 && !street) {
+      handleDetectLocation({ silent: true });
+    }
+    if (!phone && user?.phone) {
+      setPhone(user.phone);
+    }
+  }, [savedAddresses.length, user?.phone]);
+
+  const formatCur = (val) => `₹${Math.round(val || 0)}`;
+  const effectiveDeliveryFee = 0;
+  const finalTotal = Math.max(0, subtotal - discount);
+
+  // If user enters optional customAddress, that takes priority over auto-detected/saved street!
+  const effectiveStreet = customAddress.trim() ? customAddress.trim() : street.trim();
+
+  const handleSelectSavedAddress = (addr, idx) => {
+    setSelectedAddressIdx(idx);
+    setStreet(addr.street || '');
+    setCity(addr.city || '');
+    setStateName(addr.state || '');
+    setZipCode(addr.zipCode || '');
+    setLocationSource(`${addr.label || 'Saved'} Address`);
+  };
+
+  const handleAddNewAddress = async (e) => {
     e.preventDefault();
-    if (!newStreet.trim()) return;
-    setStreet(newStreet);
-    setCity(newCity);
-    setZipCode(newZip);
-    setIsAddAddrModalOpen(false);
-    showToast('New delivery address selected!', 'success');
+    if (!newStreet.trim() || !newZip.trim()) {
+      showToast('Please enter street address and PIN code', 'warning');
+      return;
+    }
+
+    setSavingAddr(true);
+    try {
+      const res = await api.post('/auth/address', {
+        label: newLabel,
+        street: newStreet.trim(),
+        city: newCity.trim() || 'Lucknow',
+        state: newState.trim() || 'Uttar Pradesh',
+        zipCode: newZip.trim(),
+        isDefault: savedAddresses.length === 0
+      });
+
+      if (res.data?.success) {
+        const updatedAddresses = res.data.addresses || [];
+        if (setUser && user) {
+          const updatedUser = { ...user, addresses: updatedAddresses };
+          setUser(updatedUser);
+          localStorage.setItem('quickbite_user', JSON.stringify(updatedUser));
+        }
+        const newestIdx = Math.max(0, updatedAddresses.length - 1);
+        const newest = updatedAddresses[newestIdx];
+        setSelectedAddressIdx(newestIdx);
+        setStreet(newest?.street || newStreet.trim());
+        setCity(newest?.city || newCity.trim());
+        setStateName(newest?.state || newState.trim());
+        setZipCode(newest?.zipCode || newZip.trim());
+        setLocationSource(`${newLabel} Address`);
+        setNewStreet('');
+        setNewZip('');
+        setIsAddAddrModalOpen(false);
+        showToast('Delivery address saved & selected!', 'success');
+      }
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Could not save address', 'error');
+    } finally {
+      setSavingAddr(false);
+    }
+  };
+
+  const handleWalletTopup = async (e) => {
+    e.preventDefault();
+    setToppingUp(true);
+    try {
+      const res = await api.post('/auth/wallet/topup', {
+        amount: Number(topupAmount),
+        note: 'Added during checkout'
+      });
+      if (res.data?.success && res.data.user) {
+        setUser(res.data.user);
+        localStorage.setItem('quickbite_user', JSON.stringify(res.data.user));
+        showToast(res.data.message || 'Money added to wallet!', 'success');
+        setIsTopupOpen(false);
+      }
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Could not top up wallet', 'error');
+    } finally {
+      setToppingUp(false);
+    }
+  };
+
+  const handleApplyCouponSubmit = async (e) => {
+    e.preventDefault();
+    if (!couponInput.trim()) return;
+    setApplyingCoupon(true);
+    try {
+      const res = await applyCoupon(couponInput.trim());
+      if (res?.success) {
+        setCouponInput('');
+        setShowAllCoupons(false);
+      }
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
+
+  const toggleQuickNote = (note) => {
+    setOrderNotes((prev) => {
+      if (prev.includes(note)) {
+        return prev
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => s && s !== note)
+          .join(', ');
+      }
+      return prev.trim() ? `${prev.trim()}, ${note}` : note;
+    });
   };
 
   const handlePlaceOrder = async (e) => {
-    e.preventDefault();
+    e?.preventDefault();
 
     if (!isAuthenticated) {
       showToast('Please log in to complete your order.', 'warning');
@@ -96,18 +390,34 @@ const CheckoutPage = () => {
       return;
     }
 
-    if (deliveryType === 'delivery' && (!street.trim() || !zipCode.trim() || !phone.trim())) {
-      showToast('Please provide a complete delivery address & contact phone.', 'warning');
+    if (
+      deliveryType === 'delivery' &&
+      (!effectiveStreet || !city.trim() || !zipCode.trim() || !phone.trim())
+    ) {
+      showToast('Please enter delivery address, city, PIN code & phone number.', 'warning');
       return;
     }
 
-    if (paymentMethod === 'UPI' && !upiId.trim() && upiId !== 'quickbite@upi') {
-      showToast('Please enter your UPI Virtual Payment Address (e.g. name@okhdfcbank)', 'warning');
+    if (deliveryType === 'pickup' && !phone.trim()) {
+      showToast('Please enter your phone number for pickup updates.', 'warning');
       return;
     }
 
-    if (paymentMethod === 'WALLET' && (user?.walletBalance || 0) < finalTotal) {
-      showToast(`Insufficient QuickBite wallet balance (₹${user?.walletBalance?.toFixed(2) || '0.00'}). Choose another payment method.`, 'error');
+    if (paymentMethod === 'UPI' && !upiId.trim()) {
+      showToast('Please enter your UPI ID (e.g. name@okaxis)', 'warning');
+      return;
+    }
+
+    if (paymentMethod === 'CARD' && (!cardNumber.trim() || !cardExpiry.trim() || !cardCvv.trim())) {
+      showToast('Please enter card details to continue.', 'warning');
+      return;
+    }
+
+    if (paymentMethod === 'WALLET' && walletBalance < finalTotal) {
+      showToast(
+        `Insufficient wallet balance (₹${walletBalance.toFixed(2)}). Top up or pick another method.`,
+        'error'
+      );
       return;
     }
 
@@ -131,25 +441,38 @@ const CheckoutPage = () => {
         appliedCoupon: coupon ? { code: coupon.code } : null,
         deliveryType,
         deliveryAddress: {
-          street: deliveryType === 'pickup' ? 'Store Pickup: ' + restaurant.name : street,
-          city,
-          state: 'Maharashtra',
-          zipCode,
-          phone
+          street:
+            deliveryType === 'pickup'
+              ? `Self Pickup: ${restaurant.name}`
+              : effectiveStreet,
+          city: city.trim() || 'Lucknow',
+          state: stateName.trim() || 'Uttar Pradesh',
+          zipCode: zipCode.trim() || '226010',
+          phone: phone.trim()
         },
         paymentMethod,
-        orderNotes: `${deliveryType === 'pickup' ? '[CUSTOMER PICKUP] ' : ''}${orderNotes}`
+        idempotencyKey: idempotencyKeyRef.current,
+        orderNotes: `${deliveryType === 'pickup' ? '[SELF PICKUP] ' : ''}${orderNotes}`
       };
 
       const res = await api.post('/orders', orderPayload);
 
       if (res.data?.success) {
-        confetti({
-          particleCount: 120,
-          spread: 80,
-          origin: { y: 0.6 }
-        });
-
+        idempotencyKeyRef.current =
+          typeof crypto !== 'undefined' && crypto.randomUUID
+            ? crypto.randomUUID()
+            : `qb-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        if (paymentMethod === 'WALLET') {
+          try {
+            const meRes = await api.get('/auth/me');
+            if (meRes.data?.success && meRes.data.user) {
+              setUser(meRes.data.user);
+              localStorage.setItem('quickbite_user', JSON.stringify(meRes.data.user));
+            }
+          } catch {
+            // Non-blocking refresh
+          }
+        }
         clearCart();
         showToast('Order confirmed! Khaao Pio Moj Karo!', 'success');
         navigate(`/orders/${res.data.order._id}`);
@@ -164,511 +487,704 @@ const CheckoutPage = () => {
     }
   };
 
+  if (items.length === 0) {
+    return (
+      <div className="zsubpage zsub-fade-enter">
+        <div className="zprof-mobile-bar">
+          <button
+            type="button"
+            className="zprof-back-btn"
+            onClick={() => navigate('/')}
+            aria-label="Back to home"
+          >
+            <ChevronLeft size={20} />
+          </button>
+          <h1 className="zprof-mobile-title">
+            Check<span className="zprof-title-accent">out</span>
+          </h1>
+          <span className="zsubpage-count-pill">0</span>
+        </div>
+
+        <div className="container zsubpage-container">
+          <div className="zsub-empty-card">
+            <div className="zsub-empty-card__icon">
+              <ShoppingBag size={28} />
+            </div>
+            <h3 className="zsub-empty-card__title">Your cart is empty</h3>
+            <p className="zsub-empty-card__desc">
+              Add hot Maggi, Momos, Fulki or Chai from nearby stalls to proceed with checkout.
+            </p>
+            <Button variant="primary" onClick={() => navigate('/restaurants')}>
+              Explore Vendors
+            </Button>
+          </div>
+        </div>
+        <BottomNav />
+      </div>
+    );
+  }
+
+  const bestCoupon = availableCoupons[0];
+
   return (
-    <div style={{ minHeight: '90vh', padding: '40px 0 80px 0' }}>
-      <div className="container">
-        <h1 style={{ fontSize: '28px', fontWeight: 800, marginBottom: '24px' }}>
-          Final Checkout & Payment
-        </h1>
-
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-            gap: '30px',
-            alignItems: 'start'
-          }}
+    <div className="zsubpage zsub-fade-enter zcheckout-v3-page">
+      {/* Unified Sticky Top Bar */}
+      <div className="zprof-mobile-bar">
+        <button
+          type="button"
+          className="zprof-back-btn"
+          onClick={() => navigate(-1)}
+          aria-label="Back"
         >
-          {/* Left Column: Delivery Option & Address & Payment */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-            {/* Delivery vs Pickup Toggle */}
-            <div
-              style={{
-                backgroundColor: '#1C1C1C',
-                border: '1px solid #333333',
-                borderRadius: '14px',
-                padding: '16px 20px',
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: '10px'
-              }}
+          <ChevronLeft size={20} />
+        </button>
+
+        <div className="zcheckout-topbar-center">
+          <h1 className="zprof-mobile-title">
+            Final <span className="zprof-title-accent">Checkout</span>
+          </h1>
+          <span className="zcheckout-topbar-sub">{restaurant?.name || 'Local Street Stall'}</span>
+        </div>
+
+        <span className="zsubpage-count-pill">{itemCount}</span>
+      </div>
+
+      <div className="container zsubpage-container">
+        {/* Segmented Delivery vs Self Pickup Card */}
+        <section className="zcheckout-hero-switch">
+          <div className="zcheckout-seg-tabs">
+            <button
+              type="button"
+              onClick={() => setDeliveryType('delivery')}
+              className={`zcheckout-seg-btn ${
+                deliveryType === 'delivery' ? 'zcheckout-seg-btn--active' : ''
+              }`}
             >
-              <button
-                type="button"
-                onClick={() => setDeliveryType('delivery')}
-                style={{
-                  backgroundColor: deliveryType === 'delivery' ? '#FF7900' : '#242424',
-                  color: '#FFFFFF',
-                  border: 'none',
-                  borderRadius: '10px',
-                  padding: '12px',
-                  fontWeight: 700,
-                  fontSize: '14px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '8px',
-                  cursor: 'pointer'
-                }}
-              >
-                <Bike size={18} /> Home Delivery
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDeliveryType('pickup')}
-                style={{
-                  backgroundColor: deliveryType === 'pickup' ? '#FF7900' : '#242424',
-                  color: '#FFFFFF',
-                  border: 'none',
-                  borderRadius: '10px',
-                  padding: '12px',
-                  fontWeight: 700,
-                  fontSize: '14px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '8px',
-                  cursor: 'pointer'
-                }}
-              >
-                <Store size={18} /> Takeaway Pickup (₹0 Fee)
-              </button>
-            </div>
-
-            {/* Address Section */}
-            {deliveryType === 'delivery' ? (
-              <div
-                style={{
-                  backgroundColor: '#1C1C1C',
-                  border: '1px solid #333333',
-                  borderRadius: '14px',
-                  padding: '24px'
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <MapPin size={20} color="#FF7900" />
-                    <h3 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>
-                      Delivery Location & Contact
-                    </h3>
-                  </div>
-
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    icon={Plus}
-                    onClick={() => setIsAddAddrModalOpen(true)}
-                  >
-                    Add Address
-                  </Button>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  <div>
-                    <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>
-                      Street Address
-                    </label>
-                    <input
-                      type="text"
-                      value={street}
-                      onChange={(e) => setStreet(e.target.value)}
-                      style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
-                    />
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                    <div>
-                      <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>City</label>
-                      <input
-                        type="text"
-                        value={city}
-                        onChange={(e) => setCity(e.target.value)}
-                        style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Pincode</label>
-                      <input
-                        type="text"
-                        value={zipCode}
-                        onChange={(e) => setZipCode(e.target.value)}
-                        style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Phone Number</label>
-                    <input
-                      type="text"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
-                    />
-                  </div>
-
-                  <div>
-                    <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Special Delivery Notes</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Ring the bell twice, leave with guard..."
-                      value={orderNotes}
-                      onChange={(e) => setOrderNotes(e.target.value)}
-                      style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
-                    />
-                  </div>
-                </div>
+              <Bike size={17} />
+              <div>
+                <strong>Home Delivery</strong>
+                <span>~{restaurant?.deliveryTimeMinutes || 12} mins</span>
               </div>
-            ) : (
-              <div style={{ backgroundColor: '#1C1C1C', border: '1px solid #333333', borderRadius: '14px', padding: '24px' }}>
-                <h3 style={{ fontSize: '17px', fontWeight: 700, margin: '0 0 8px 0', color: '#22C55E' }}>
-                  Store Pickup Selected
-                </h3>
-                <p style={{ margin: 0, fontSize: '13px', color: '#A3A3A3' }}>
-                  Pick up your freshly packed meal directly from <strong>{restaurant.name}</strong> ({restaurant.address?.street}). Ready in ~{restaurant.deliveryTimeMinutes || 20} mins!
-                </p>
-              </div>
-            )}
+            </button>
 
-            {/* Payment Method Selector & Gateway Inputs */}
-            <div
-              style={{
-                backgroundColor: '#1C1C1C',
-                border: '1px solid #333333',
-                borderRadius: '14px',
-                padding: '24px'
-              }}
+            <button
+              type="button"
+              onClick={() => setDeliveryType('pickup')}
+              className={`zcheckout-seg-btn ${
+                deliveryType === 'pickup' ? 'zcheckout-seg-btn--active' : ''
+              }`}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '18px' }}>
-                <ShieldCheck size={20} color="#22C55E" />
-                <h3 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>
-                  Choose Payment Method
-                </h3>
+              <Store size={17} />
+              <div>
+                <strong>Self Pickup (Thele Se)</strong>
+                <span>₹0 delivery fee</span>
               </div>
-
-              {/* Payment Method Cards */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px', marginBottom: '18px' }}>
-                {/* COD */}
-                <div
-                  onClick={() => setPaymentMethod('COD')}
-                  style={{
-                    backgroundColor: paymentMethod === 'COD' ? 'rgba(255, 121, 0, 0.15)' : '#242424',
-                    border: paymentMethod === 'COD' ? '2px solid #FF7900' : '1px solid #333333',
-                    borderRadius: '10px',
-                    padding: '12px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '4px'
-                  }}
-                >
-                  <Banknote size={20} color={paymentMethod === 'COD' ? '#FF7900' : '#A3A3A3'} />
-                  <span style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>Cash on Delivery</span>
-                  <span style={{ fontSize: '11px', color: '#A3A3A3' }}>Pay at door</span>
-                </div>
-
-                {/* UPI */}
-                <div
-                  onClick={() => setPaymentMethod('UPI')}
-                  style={{
-                    backgroundColor: paymentMethod === 'UPI' ? 'rgba(255, 121, 0, 0.15)' : '#242424',
-                    border: paymentMethod === 'UPI' ? '2px solid #FF7900' : '1px solid #333333',
-                    borderRadius: '10px',
-                    padding: '12px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '4px'
-                  }}
-                >
-                  <QrCode size={20} color={paymentMethod === 'UPI' ? '#FF7900' : '#A3A3A3'} />
-                  <span style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>UPI / QR</span>
-                  <span style={{ fontSize: '11px', color: '#A3A3A3' }}>Instant Pay</span>
-                </div>
-
-                {/* Card */}
-                <div
-                  onClick={() => setPaymentMethod('CARD')}
-                  style={{
-                    backgroundColor: paymentMethod === 'CARD' ? 'rgba(255, 121, 0, 0.15)' : '#242424',
-                    border: paymentMethod === 'CARD' ? '2px solid #FF7900' : '1px solid #333333',
-                    borderRadius: '10px',
-                    padding: '12px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '4px'
-                  }}
-                >
-                  <CreditCard size={20} color={paymentMethod === 'CARD' ? '#FF7900' : '#A3A3A3'} />
-                  <span style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>Credit / Debit</span>
-                  <span style={{ fontSize: '11px', color: '#A3A3A3' }}>Visa, Master</span>
-                </div>
-
-                {/* QuickBite Wallet */}
-                <div
-                  onClick={() => setPaymentMethod('WALLET')}
-                  style={{
-                    backgroundColor: paymentMethod === 'WALLET' ? 'rgba(255, 121, 0, 0.15)' : '#242424',
-                    border: paymentMethod === 'WALLET' ? '2px solid #FF7900' : '1px solid #333333',
-                    borderRadius: '10px',
-                    padding: '12px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '4px'
-                  }}
-                >
-                  <Wallet size={20} color={paymentMethod === 'WALLET' ? '#FF7900' : '#A3A3A3'} />
-                  <span style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>QB Wallet</span>
-                  <span style={{ fontSize: '11px', color: '#22C55E', fontWeight: 700 }}>₹{user?.walletBalance || 850}</span>
-                </div>
-              </div>
-
-              {/* Conditional UPI Gateway UI */}
-              {paymentMethod === 'UPI' && (
-                <div style={{ backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '10px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <span style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>Enter UPI VPA / ID</span>
-                  <input
-                    type="text"
-                    placeholder="e.g. mobile@okhdfcbank or yourname@paytm"
-                    value={upiId}
-                    onChange={(e) => setUpiId(e.target.value)}
-                    style={{ width: '100%', backgroundColor: '#1C1C1C', border: '1px solid #FF7900', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '13px', outline: 'none' }}
-                  />
-                  <span style={{ fontSize: '11px', color: '#A3A3A3' }}>
-                    A payment request will be sent to your PhonePe / GPay app upon placing order.
-                  </span>
-                </div>
-              )}
-
-              {/* Conditional Card Gateway UI */}
-              {paymentMethod === 'CARD' && (
-                <div style={{ backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '10px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <span style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>Card Payment Details (Sandbox Mode)</span>
-                  <input
-                    type="text"
-                    placeholder="Card Number: 4532 •••• •••• 8892"
-                    value={cardNumber}
-                    onChange={(e) => setCardNumber(e.target.value)}
-                    style={{ width: '100%', backgroundColor: '#1C1C1C', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '13px', outline: 'none' }}
-                  />
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                    <input
-                      type="text"
-                      placeholder="MM/YY"
-                      value={cardExpiry}
-                      onChange={(e) => setCardExpiry(e.target.value)}
-                      style={{ backgroundColor: '#1C1C1C', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '13px', outline: 'none' }}
-                    />
-                    <input
-                      type="password"
-                      placeholder="CVV"
-                      maxLength={4}
-                      value={cardCvv}
-                      onChange={(e) => setCardCvv(e.target.value)}
-                      style={{ backgroundColor: '#1C1C1C', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '13px', outline: 'none' }}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
+            </button>
           </div>
 
-          {/* Right Column: Order Review & Pricing Breakdown */}
-          <div
-            style={{
-              backgroundColor: '#1C1C1C',
-              border: '1px solid #333333',
-              borderRadius: '14px',
-              padding: '24px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '20px'
-            }}
-          >
-            <h3 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>
-              Order Breakdown
-            </h3>
+          <p className="zcheckout-mode-hint">
+            {deliveryType === 'pickup'
+              ? 'Self Pickup ka matlab: aap khud vendor ke stall par jaakar packed order collect karenge — ₹0 delivery fee!'
+              : `Rider aapke location par ~${restaurant?.deliveryTimeMinutes || 12} mins me garam khana deliver karega.`}
+          </p>
+        </section>
 
-            {/* Restaurant header */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderBottom: '1px solid #2E2E2E', paddingBottom: '14px' }}>
-              <img
-                src={restaurant.logo || 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=100&q=80'}
-                alt={restaurant.name}
-                style={{ width: '44px', height: '44px', borderRadius: '8px', objectFit: 'cover' }}
-              />
-              <div>
-                <div style={{ fontWeight: 700, color: '#FFFFFF' }}>{restaurant.name}</div>
-                <div style={{ fontSize: '12px', color: '#FF7900' }}>
-                  {deliveryType === 'pickup' ? 'Ready in ~15 mins' : `~${restaurant.deliveryTimeMinutes || 30} mins delivery`}
+        <div className="zcheckout-layout">
+          {/* Left Column: Address + Items */}
+          <div className="zcheckout-main-col home-stagger-grid">
+            {deliveryType === 'delivery' ? (
+              <section className="zcheckout-card">
+                <div className="zcheckout-card__head">
+                  <div className="zcheckout-card__title">
+                    <span className="zcheckout-icon-badge">
+                      <MapPin size={16} />
+                    </span>
+                    <div>
+                      <h3>Delivery Location</h3>
+                      {locationSource && (
+                        <span className="zcheckout-gps-badge">{locationSource}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="zcheckout-head-actions">
+                    <button
+                      type="button"
+                      className="zcheckout-gps-btn"
+                      onClick={() => handleDetectLocation({ silent: false })}
+                      disabled={locating}
+                    >
+                      {locating ? (
+                        <Loader2 size={14} className="qb-spin" />
+                      ) : (
+                        <Navigation size={14} />
+                      )}
+                      <span>{locating ? 'Detecting...' : 'Detect GPS'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="zcheckout-add-btn"
+                      onClick={() => setIsAddAddrModalOpen(true)}
+                    >
+                      <Plus size={14} /> Save
+                    </button>
+                  </div>
+                </div>
+
+                {/* Saved Address Quick Pills */}
+                {savedAddresses.length > 0 && (
+                  <div className="zcheckout-saved-addrs">
+                    {savedAddresses.map((addr, idx) => (
+                      <button
+                        key={addr._id || idx}
+                        type="button"
+                        onClick={() => handleSelectSavedAddress(addr, idx)}
+                        className={`zcheckout-addr-chip ${
+                          selectedAddressIdx === idx ? 'zcheckout-addr-chip--active' : ''
+                        }`}
+                      >
+                        <strong>{addr.label || 'Saved'}</strong>
+                        <span>{addr.street}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Detected / Base Location Display */}
+                <div className="zcheckout-detected-box">
+                  <div className="zcheckout-detected-box__head">
+                    <span>Detected / Base Location</span>
+                    {locating && <small>Fetching GPS...</small>}
+                  </div>
+                  <input
+                    type="text"
+                    value={street}
+                    onChange={(e) => setStreet(e.target.value)}
+                    placeholder={
+                      locating
+                        ? 'Detecting your current location...'
+                        : 'Auto-detected street / area'
+                    }
+                    className="qb-field__input qb-field__input--plain"
+                  />
+                </div>
+
+                {/* Always-Visible Optional Custom / Additional Address Box */}
+                <div
+                  className={`zcheckout-custom-loc-box ${
+                    customAddress.trim() ? 'zcheckout-custom-loc-box--active' : ''
+                  }`}
+                >
+                  <div className="zcheckout-custom-loc-box__head">
+                    <label htmlFor="custom-delivery-input">
+                      Apna Custom / Additional Address Dalein <span>(Optional)</span>
+                    </label>
+                    {customAddress && (
+                      <button
+                        type="button"
+                        className="zcheckout-clear-custom"
+                        onClick={() => setCustomAddress('')}
+                        aria-label="Clear custom address"
+                      >
+                        <X size={13} /> Clear
+                      </button>
+                    )}
+                  </div>
+
+                  <textarea
+                    id="custom-delivery-input"
+                    rows={2}
+                    value={customAddress}
+                    onChange={(e) => setCustomAddress(e.target.value)}
+                    placeholder="Agar aap kisi aur exact location / flat / gali / landmark par delivery chahte hain toh yahan likhein..."
+                    className="zcheckout-custom-textarea"
+                  />
+
+                  <p className="zcheckout-custom-hint">
+                    {customAddress.trim()
+                      ? `✓ Active: Delivery aapke bhare hue address "${customAddress.trim()}" par hogi.`
+                      : 'Optional: Khali chhodenge toh upar wale detected GPS / saved location par delivery hogi.'}
+                  </p>
+                </div>
+
+                {/* Compact City, PIN Code, & Mobile */}
+                <div className="zpartner-row-2">
+                  <div className="qb-field">
+                    <label className="qb-field__label">City *</label>
+                    <input
+                      type="text"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      placeholder="City"
+                      className="qb-field__input qb-field__input--plain"
+                    />
+                  </div>
+                  <div className="qb-field">
+                    <label className="qb-field__label">PIN Code *</label>
+                    <input
+                      type="text"
+                      value={zipCode}
+                      onChange={(e) => setZipCode(e.target.value)}
+                      placeholder="PIN Code"
+                      className="qb-field__input qb-field__input--plain"
+                    />
+                  </div>
+                </div>
+
+                <div className="qb-field">
+                  <label className="qb-field__label">Mobile Number *</label>
+                  <input
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+91 98765 43210"
+                    className="qb-field__input qb-field__input--plain"
+                  />
+                </div>
+
+                {/* Quick Instructions */}
+                <div className="zcheckout-notes-wrap">
+                  <div className="zcheckout-notes-chips">
+                    {QUICK_NOTES.map((note) => {
+                      const active = orderNotes.includes(note);
+                      return (
+                        <button
+                          key={note}
+                          type="button"
+                          className={`zcheckout-note-chip ${
+                            active ? 'zcheckout-note-chip--active' : ''
+                          }`}
+                          onClick={() => toggleQuickNote(note)}
+                        >
+                          {active ? '✓ ' : '+ '}
+                          {note}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="zcheckout-note-input-wrap">
+                    <FileText size={14} color="#5C625E" />
+                    <input
+                      type="text"
+                      placeholder="Delivery ya cooking instructions (optional)..."
+                      value={orderNotes}
+                      onChange={(e) => setOrderNotes(e.target.value)}
+                    />
+                  </div>
+                </div>
+              </section>
+            ) : (
+              <section className="zcheckout-card zcheckout-pickup-box">
+                <div className="zcheckout-card__title">
+                  <span className="zcheckout-icon-badge zcheckout-icon-badge--green">
+                    <Store size={16} />
+                  </span>
+                  <div>
+                    <h3>Self Pickup Stall Details</h3>
+                    <span className="zcheckout-gps-badge">
+                      Ready in ~{restaurant?.deliveryTimeMinutes || 12} mins
+                    </span>
+                  </div>
+                </div>
+                <div className="zcheckout-pickup-stall">
+                  <strong>{restaurant?.name || 'Local Street Food Stall'}</strong>
+                  <span>
+                    {restaurant?.address?.street || 'Verified nearby street food stall'}
+                    {restaurant?.address?.city ? `, ${restaurant.address.city}` : ''}
+                  </span>
+                </div>
+                <div className="qb-field">
+                  <label className="qb-field__label">Contact Mobile for Pickup Alert *</label>
+                  <input
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+91 98765 43210"
+                    className="qb-field__input qb-field__input--plain"
+                  />
+                </div>
+              </section>
+            )}
+
+            {/* Order Items */}
+            <section className="zcheckout-card">
+              <div className="zcheckout-card__head">
+                <div className="zcheckout-card__title">
+                  <span className="zcheckout-icon-badge">
+                    <ShoppingBag size={16} />
+                  </span>
+                  <div>
+                    <h3>Your Items ({itemCount})</h3>
+                    <span className="zcheckout-card-sub">{restaurant?.name}</span>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* Items summary */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '200px', overflowY: 'auto' }}>
-              {items.map((item) => (
-                <div key={item._id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
-                  <span style={{ color: '#E5E5E5' }}>
-                    {item.name} × <strong style={{ color: '#FF7900' }}>{item.quantity}</strong>
-                  </span>
-                  <span style={{ color: '#FFFFFF', fontWeight: 600 }}>
-                    ₹{((item.discountPrice || item.price) * item.quantity).toFixed(2)}
-                  </span>
-                </div>
-              ))}
-            </div>
-
-            {/* Quick Coupon Selection Pills */}
-            <div style={{ borderTop: '1px solid #2E2E2E', paddingTop: '12px' }}>
-              <span style={{ fontSize: '12px', color: '#A3A3A3', fontWeight: 700, display: 'block', marginBottom: '8px' }}>
-                AVAILABLE DEALS:
-              </span>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                {availableCoupons.map((c) => (
-                  <div
-                    key={c.code}
-                    onClick={() => applyCoupon(c.code)}
-                    style={{
-                      backgroundColor: coupon?.code === c.code ? 'rgba(34, 197, 94, 0.15)' : '#242424',
-                      border: coupon?.code === c.code ? '1px solid #22C55E' : '1px dashed #FF7900',
-                      borderRadius: '8px',
-                      padding: '8px 12px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <div>
-                      <span style={{ fontSize: '12px', fontWeight: 800, color: '#FF7900' }}>{c.code}</span>
-                      <span style={{ fontSize: '11px', color: '#A3A3A3', marginLeft: '6px' }}>{c.label}</span>
+              <div className="zcheckout-v2-items">
+                {items.map((item) => (
+                  <div key={item._id} className="zcheckout-v2-item">
+                    <div className="zcheckout-v2-item__left">
+                      <DietaryBadge isVeg={item.isVeg !== false} />
+                      <div>
+                        <strong>{item.name}</strong>
+                        <span>{formatCur(item.discountPrice || item.price)} each</span>
+                      </div>
                     </div>
-                    <span style={{ fontSize: '11px', color: coupon?.code === c.code ? '#22C55E' : '#FF7900', fontWeight: 700 }}>
-                      {coupon?.code === c.code ? 'APPLIED' : 'APPLY'}
-                    </span>
+
+                    <div className="zcheckout-v2-item__right">
+                      <div className="zcart-qty-pill">
+                        <button
+                          type="button"
+                          onClick={() => updateQuantity(item._id, item.quantity - 1)}
+                          aria-label="Decrease"
+                        >
+                          <Minus size={12} />
+                        </button>
+                        <span>{item.quantity}</span>
+                        <button
+                          type="button"
+                          className="zcart-qty-pill__add"
+                          onClick={() => updateQuantity(item._id, item.quantity + 1)}
+                          aria-label="Increase"
+                        >
+                          <Plus size={12} />
+                        </button>
+                      </div>
+                      <strong className="zcheckout-v2-item__price">
+                        {formatCur((item.discountPrice || item.price) * item.quantity)}
+                      </strong>
+                    </div>
                   </div>
                 ))}
               </div>
-            </div>
+            </section>
+          </div>
 
-            {/* Calculations Breakdown */}
-            <div
-              style={{
-                borderTop: '1px solid #2E2E2E',
-                paddingTop: '14px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '8px',
-                fontSize: '13px'
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#A3A3A3' }}>
-                <span>Subtotal</span>
-                <span>₹{subtotal.toFixed(2)}</span>
+          {/* Right Column: Offers, Payment, Bill & Place Order */}
+          <div className="zcheckout-summary-col home-stagger-grid">
+            {/* Offers & Promo Card */}
+            <section className="zcheckout-card">
+              <div className="zcheckout-card__head">
+                <div className="zcheckout-card__title">
+                  <span className="zcheckout-icon-badge zcheckout-icon-badge--orange">
+                    <Tag size={15} />
+                  </span>
+                  <h3>Offers &amp; Coupons</h3>
+                </div>
+                {availableCoupons.length > 0 && !coupon && (
+                  <button
+                    type="button"
+                    className="zcheckout-view-all-btn"
+                    onClick={() => setShowAllCoupons(!showAllCoupons)}
+                  >
+                    {showAllCoupons ? 'Hide' : `View all (${availableCoupons.length})`}
+                  </button>
+                )}
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#A3A3A3' }}>
-                <span>Delivery Fee</span>
-                <span>₹{effectiveDeliveryFee.toFixed(2)}</span>
+
+              {coupon ? (
+                <div className="zcart-coupon-applied">
+                  <div>
+                    <strong>{coupon.code} Applied!</strong>
+                    <span>You saved {formatCur(discount)} on this order</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="zcart-coupon-remove"
+                    onClick={removeCoupon}
+                  >
+                    <X size={14} /> Remove
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {bestCoupon && !showAllCoupons && (
+                    <button
+                      type="button"
+                      className="zcheckout-coupon-pill"
+                      onClick={() => applyCoupon(bestCoupon.code)}
+                    >
+                      <div>
+                        <strong>{bestCoupon.code}</strong>
+                        <span>{bestCoupon.title || bestCoupon.description}</span>
+                      </div>
+                      <span className="zcheckout-coupon-cta">APPLY</span>
+                    </button>
+                  )}
+
+                  {showAllCoupons && (
+                    <div className="zcheckout-coupons-list">
+                      {availableCoupons.map((c) => (
+                        <button
+                          key={c._id || c.code}
+                          type="button"
+                          className="zcheckout-coupon-pill"
+                          onClick={() => applyCoupon(c.code)}
+                        >
+                          <div>
+                            <strong>{c.code}</strong>
+                            <span>{c.title || c.description}</span>
+                          </div>
+                          <span className="zcheckout-coupon-cta">APPLY</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <form onSubmit={handleApplyCouponSubmit} className="zcart-coupon-form">
+                    <input
+                      type="text"
+                      value={couponInput}
+                      onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                      placeholder="Have another promo code?"
+                      className="zcart-coupon-input"
+                    />
+                    <button
+                      type="submit"
+                      disabled={applyingCoupon || !couponInput.trim()}
+                      className="zcart-coupon-apply-btn"
+                    >
+                      {applyingCoupon ? '...' : 'Apply'}
+                    </button>
+                  </form>
+                </>
+              )}
+            </section>
+
+            {/* Payment Method Card */}
+            <section className="zcheckout-card">
+              <div className="zcheckout-card__head">
+                <div className="zcheckout-card__title">
+                  <span className="zcheckout-icon-badge zcheckout-icon-badge--green">
+                    <Wallet size={15} />
+                  </span>
+                  <h3>Payment Method</h3>
+                </div>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#A3A3A3' }}>
-                <span>GST Tax (5%)</span>
-                <span>₹{tax.toFixed(2)}</span>
+
+              <div className="zcheckout-pay-grid">
+                {[
+                  { id: 'COD', title: 'Cash on Delivery', sub: 'Pay at doorstep', icon: Banknote },
+                  { id: 'UPI', title: 'UPI / QR', sub: 'Coming soon (Gateway)', icon: QrCode, disabled: true },
+                  { id: 'CARD', title: 'Card', sub: 'Coming soon (Gateway)', icon: CreditCard, disabled: true },
+                  {
+                    id: 'WALLET',
+                    title: 'QB Wallet',
+                    sub: `₹${walletBalance.toFixed(0)} avail.`,
+                    icon: Wallet,
+                    isWallet: true,
+                    disabled: walletBalance <= 0
+                  }
+                ].map((method) => {
+                  const Icon = method.icon;
+                  const active = paymentMethod === method.id;
+                  return (
+                    <button
+                      key={method.id}
+                      type="button"
+                      disabled={method.disabled}
+                      onClick={() => !method.disabled && setPaymentMethod(method.id)}
+                      className={`zcheckout-pay-opt ${active ? 'zcheckout-pay-opt--active' : ''}`}
+                      style={method.disabled ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
+                    >
+                      <div className="zcheckout-pay-opt__top">
+                        <Icon size={18} />
+                        {active && <span className="zcheckout-pay-dot" />}
+                      </div>
+                      <strong>{method.title}</strong>
+                      <span className={method.isWallet ? 'zcheckout-wallet-val' : ''}>
+                        {method.sub}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-              {discount > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#22C55E', fontWeight: 600 }}>
-                  <span>Coupon Savings ({coupon?.code})</span>
-                  <span>-₹{discount.toFixed(2)}</span>
+
+              {paymentMethod === 'WALLET' && walletBalance < finalTotal && (
+                <div className="zcheckout-wallet-warn">
+                  <div>
+                    <strong>Low Wallet Balance (₹{walletBalance.toFixed(2)})</strong>
+                    <span>Need ₹{Math.ceil(finalTotal - walletBalance)} more to pay</span>
+                  </div>
+                  <Button variant="primary" size="sm" onClick={() => setIsTopupOpen(true)}>
+                    + Add Money
+                  </Button>
                 </div>
               )}
-              <div
-                style={{
-                  borderTop: '1px solid #333333',
-                  paddingTop: '10px',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontSize: '18px',
-                  fontWeight: 900,
-                  color: '#FFFFFF'
-                }}
-              >
-                <span>Total Amount</span>
-                <span style={{ color: '#FF7900' }}>₹{finalTotal.toFixed(2)}</span>
-              </div>
-            </div>
+            </section>
 
-            <Button
-              variant="primary"
-              size="lg"
-              fullWidth
-              loading={loading}
-              onClick={handlePlaceOrder}
-              icon={CheckCircle2}
-            >
-              Place Order • ₹{finalTotal.toFixed(2)}
-            </Button>
+            {/* Bill Receipt & Final Confirm Card */}
+            <section className="zcheckout-card zcheckout-bill-card">
+              <div className="zcheckout-card__head">
+                <div className="zcheckout-card__title">
+                  <h3>Bill Summary</h3>
+                </div>
+              </div>
+
+              <div className="ztrack-bill zcheckout-bill-clean">
+                <div className="ztrack-bill__row">
+                  <span>Item Total</span>
+                  <span>{formatCur(subtotal)}</span>
+                </div>
+                <div className="ztrack-bill__row">
+                  <span>Extra &amp; Hidden Charges</span>
+                  <span className="zcheckout-free-tag">₹0 (Zero Fees)</span>
+                </div>
+                {discount > 0 && (
+                  <div className="ztrack-bill__row ztrack-bill__row--green">
+                    <span>Promo Savings ({coupon?.code})</span>
+                    <span>-{formatCur(discount)}</span>
+                  </div>
+                )}
+                <div className="ztrack-bill__total">
+                  <span>To Pay</span>
+                  <strong>{formatCur(finalTotal)}</strong>
+                </div>
+              </div>
+
+              {/* Delivery Destination Summary */}
+              {deliveryType === 'delivery' && effectiveStreet && (
+                <div className="zcheckout-dest-preview">
+                  <MapPin size={14} color="#123524" />
+                  <div>
+                    <span>
+                      {customAddress.trim()
+                        ? 'Delivering to Custom Location:'
+                        : 'Delivering to Detected / Saved Location:'}
+                    </span>
+                    <strong>
+                      {[effectiveStreet, city, zipCode].filter(Boolean).join(', ')}
+                    </strong>
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="button"
+                className="zcheckout-final-cta"
+                onClick={handlePlaceOrder}
+                disabled={loading}
+              >
+                <span>
+                  {loading ? 'Placing Order...' : `Place Order • ${formatCur(finalTotal)}`}
+                </span>
+                <ArrowRight size={18} />
+              </button>
+            </section>
           </div>
         </div>
       </div>
 
-      {/* Add Address Modal */}
+      {/* Save Address Modal */}
       <Modal
         isOpen={isAddAddrModalOpen}
         onClose={() => setIsAddAddrModalOpen(false)}
-        title="Add New Delivery Address"
+        title="Save New Address"
       >
-        <form onSubmit={handleAddNewAddress} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div>
-            <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Label</label>
-            <input
-              type="text"
+        <form onSubmit={handleAddNewAddress} className="zprof-modal-form">
+          <div className="qb-field">
+            <label className="qb-field__label">Address Label</label>
+            <select
               value={newLabel}
               onChange={(e) => setNewLabel(e.target.value)}
-              placeholder="e.g. Home, Office, Gym"
-              style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
-            />
+              className="qb-field__input qb-field__input--plain"
+            >
+              <option value="Home">Home</option>
+              <option value="Work">Work</option>
+              <option value="Hostel / PG">Hostel / PG</option>
+              <option value="Other">Other</option>
+            </select>
           </div>
-
-          <div>
-            <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Street Address *</label>
+          <div className="qb-field">
+            <label className="qb-field__label">Street / Landmark *</label>
             <input
               type="text"
               required
               value={newStreet}
               onChange={(e) => setNewStreet(e.target.value)}
-              placeholder="e.g. 502, Sky View Towers, Powai"
-              style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
+              placeholder="House no., street, nearby landmark"
+              className="qb-field__input qb-field__input--plain"
             />
           </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-            <div>
-              <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>City</label>
+          <div className="zpartner-row-2">
+            <div className="qb-field">
+              <label className="qb-field__label">City *</label>
               <input
                 type="text"
+                required
                 value={newCity}
                 onChange={(e) => setNewCity(e.target.value)}
-                style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
+                className="qb-field__input qb-field__input--plain"
               />
             </div>
-            <div>
-              <label style={{ fontSize: '12px', color: '#A3A3A3', display: 'block', marginBottom: '6px' }}>Pincode</label>
+            <div className="qb-field">
+              <label className="qb-field__label">PIN Code *</label>
               <input
                 type="text"
+                required
+                placeholder="226010"
                 value={newZip}
                 onChange={(e) => setNewZip(e.target.value)}
-                style={{ width: '100%', backgroundColor: '#242424', border: '1px solid #333333', borderRadius: '8px', padding: '10px 14px', color: '#FFFFFF', fontSize: '14px', outline: 'none' }}
+                className="qb-field__input qb-field__input--plain"
               />
             </div>
           </div>
-
-          <Button variant="primary" type="submit">
-            Save & Select Address
+          <div className="qb-field">
+            <label className="qb-field__label">State</label>
+            <input
+              type="text"
+              value={newState}
+              onChange={(e) => setNewState(e.target.value)}
+              className="qb-field__input qb-field__input--plain"
+            />
+          </div>
+          <Button variant="primary" type="submit" fullWidth loading={savingAddr}>
+            Save &amp; Select Address
           </Button>
         </form>
       </Modal>
+
+      {/* Wallet Top-up Modal */}
+      <Modal
+        isOpen={isTopupOpen}
+        onClose={() => setIsTopupOpen(false)}
+        title="Add Money to Wallet"
+      >
+        <form onSubmit={handleWalletTopup} className="zprof-modal-form">
+          <div className="zprof-topup-chips">
+            {[100, 200, 500, 1000].map((amt) => (
+              <button
+                key={amt}
+                type="button"
+                className={`zprof-topup-chip ${
+                  Number(topupAmount) === amt ? 'zprof-topup-chip--active' : ''
+                }`}
+                onClick={() => setTopupAmount(amt)}
+              >
+                +₹{amt}
+              </button>
+            ))}
+          </div>
+          <div className="qb-field">
+            <label className="qb-field__label">Custom Amount (₹50 – ₹10,000)</label>
+            <input
+              type="number"
+              min={50}
+              max={10000}
+              required
+              value={topupAmount}
+              onChange={(e) => setTopupAmount(e.target.value)}
+              className="qb-field__input qb-field__input--plain"
+            />
+          </div>
+          <Button variant="primary" type="submit" fullWidth loading={toppingUp}>
+            Add ₹{Number(topupAmount) || 0} to Wallet
+          </Button>
+        </form>
+      </Modal>
+
+      <BottomNav />
     </div>
   );
 };

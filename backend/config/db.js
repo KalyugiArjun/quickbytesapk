@@ -20,6 +20,10 @@ const connectDB = async () => {
 
     return conn;
   } catch (primaryError) {
+    if (process.env.NODE_ENV === 'production') {
+      console.error(`[QuickBite] FATAL: Production MongoDB connection failed: ${primaryError.message}`);
+      throw primaryError;
+    }
     console.warn(`[QuickBite] Primary MongoDB connection (${process.env.MONGODB_URI || 'localhost'}) failed: ${primaryError.message}`);
     console.log('[QuickBite] Initializing MongoDB In-Memory Server for seamless local execution...');
     

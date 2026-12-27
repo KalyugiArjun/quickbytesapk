@@ -1,5 +1,6 @@
 import User from '../models/User.js';
 import Restaurant from '../models/Restaurant.js';
+import Feedback from '../models/Feedback.js';
 import { sendEmail } from '../utils/emailService.js';
 import crypto from 'crypto';
 
@@ -16,6 +17,7 @@ const sendTokenResponse = (user, statusCode, res, message = 'Success') => {
     avatar: user.avatar,
     addresses: user.addresses,
     walletBalance: user.walletBalance,
+    walletTransactions: user.walletTransactions || [],
     status: user.status
   };
 
@@ -34,17 +36,25 @@ export const register = async (req, res, next) => {
   try {
     const { name, email, password, phone, role, restaurantName, cuisineType, street, city, zipCode } = req.body;
 
-    const userExists = await User.findOne({ email });
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (!name || !normalizedEmail || !password || String(password).length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'Name, valid email, and password (minimum 6 characters) are required'
+      });
+    }
+
+    const userExists = await User.findOne({ email: normalizedEmail });
     if (userExists) {
       return res.status(400).json({ success: false, message: 'An account with this email already exists' });
     }
 
-    // Default to 'customer' unless explicit
+    // Default to 'customer' unless explicit vendor role
     const userRole = role === 'vendor' ? 'vendor' : 'customer';
 
     const user = await User.create({
-      name,
-      email,
+      name: String(name).trim(),
+      email: normalizedEmail,
       password,
       phone: phone || '+91 98765 43210',
       role: userRole,
@@ -112,6 +122,208 @@ export const login = async (req, res, next) => {
   }
 };
 
+// @desc    Step 1: Verify email & password and send 6-digit login OTP to email
+// @route   POST /api/auth/login-otp/send
+// @access  Public
+export const sendLoginOtp = async (req, res, next) => {
+  try {
+    const { email, password } = req.body;
+    if (!email || !password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide both registered email and password'
+      });
+    }
+
+    const user = await User.findOne({ email: email.trim().toLowerCase() }).select('+password');
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        message: 'No account found with this email address'
+      });
+    }
+
+    const isMatch = await user.comparePassword(password);
+    if (!isMatch) {
+      return res.status(401).json({
+        success: false,
+        message: 'Incorrect password. Please try again.'
+      });
+    }
+
+    if (user.status === 'blocked') {
+      return res.status(403).json({
+        success: false,
+        message: 'Your account has been suspended. Please contact administrator.'
+      });
+    }
+
+    // Direct verified login for Admin account (Laptop-only guard enforced on frontend)
+    if (user.role === 'admin') {
+      return sendTokenResponse(user, 200, res, 'Welcome back, Admin!');
+    }
+
+    const otp = crypto.randomInt(100000, 999999).toString();
+    user.loginOtpHash = crypto.createHash('sha256').update(otp).digest('hex');
+    user.loginOtpExpire = new Date(Date.now() + 10 * 60 * 1000);
+    await user.save({ validateBeforeSave: false });
+
+    const emailResult = await sendEmail({
+      to: user.email,
+      subject: `${otp} is your TheQuickBites Login OTP`,
+      html: `
+        <div style="font-family: Arial, sans-serif; background: #FAF8F3; color: #1C1C1C; padding: 24px; border-radius: 12px;">
+          <h2 style="color: #123524; margin: 0 0 8px 0;">TheQuickBites Login Verification</h2>
+          <p style="margin: 0 0 16px 0;">Hi ${user.name}, use the 6-digit OTP below to complete your login:</p>
+          <div style="font-size: 28px; font-weight: 800; letter-spacing: 6px; color: #FF8A00; background: #FFFFFF; padding: 12px 20px; border-radius: 10px; display: inline-block; border: 1px solid #EAE6DC;">
+            ${otp}
+          </div>
+          <p style="font-size: 12px; color: #666666; margin-top: 16px;">This OTP is valid for 10 minutes. Do not share it with anyone.</p>
+        </div>
+      `
+    });
+
+    if (!emailResult.success) {
+      return res.status(502).json({
+        success: false,
+        message: 'Failed to send OTP email. Please check SMTP credentials in backend/.env.'
+      });
+    }
+
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[TheQuickBites OTP] Login OTP for ${user.email}: ${otp}`);
+    }
+
+    res.status(200).json({
+      success: true,
+      mocked: Boolean(emailResult.mocked),
+      devOtp: emailResult.mocked && process.env.NODE_ENV !== 'production' ? otp : undefined,
+      message: emailResult.mocked
+        ? `SMTP not configured in backend/.env. Dev OTP: ${otp}`
+        : '6-digit OTP sent to your email!',
+      email: user.email
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Step 2: Verify 6-digit email OTP and issue JWT
+// @route   POST /api/auth/login-otp/verify
+// @access  Public
+export const verifyLoginOtp = async (req, res, next) => {
+  try {
+    const { email, otp } = req.body;
+    if (!email || !otp) {
+      return res.status(400).json({
+        success: false,
+        message: 'Email and 6-digit OTP are required'
+      });
+    }
+
+    const otpHash = crypto.createHash('sha256').update(String(otp).trim()).digest('hex');
+    const user = await User.findOne({
+      email: email.trim().toLowerCase(),
+      loginOtpHash: otpHash,
+      loginOtpExpire: { $gt: Date.now() }
+    }).select('+loginOtpHash +loginOtpExpire');
+
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid or expired OTP. Please try again.'
+      });
+    }
+
+    if (user.status === 'blocked') {
+      return res.status(403).json({
+        success: false,
+        message: 'Your account has been suspended. Please contact administrator.'
+      });
+    }
+
+    user.loginOtpHash = undefined;
+    user.loginOtpExpire = undefined;
+    await user.save({ validateBeforeSave: false });
+
+    sendTokenResponse(user, 200, res, `Welcome back, ${user.name}!`);
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Google OAuth Login / Auto-Register
+// @route   POST /api/auth/google
+// @access  Public
+export const googleLogin = async (req, res, next) => {
+  try {
+    const { credential, accessToken } = req.body;
+    if (!credential && !accessToken) {
+      return res.status(400).json({ success: false, message: 'Google token is required' });
+    }
+
+    let profile = null;
+    if (credential) {
+      const verifyRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
+      );
+      if (!verifyRes.ok) {
+        return res.status(401).json({ success: false, message: 'Invalid Google credential' });
+      }
+      const data = await verifyRes.json();
+      if (process.env.GOOGLE_CLIENT_ID && data.aud !== process.env.GOOGLE_CLIENT_ID) {
+        return res.status(401).json({ success: false, message: 'Google client mismatch' });
+      }
+      if (!data.email || (data.email_verified !== 'true' && data.email_verified !== true)) {
+        return res.status(401).json({ success: false, message: 'Google email is not verified' });
+      }
+      profile = {
+        email: data.email.toLowerCase(),
+        name: data.name || data.email.split('@')[0],
+        avatar: data.picture
+      };
+    } else {
+      const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        headers: { Authorization: `Bearer ${accessToken}` }
+      });
+      if (!userRes.ok) {
+        return res.status(401).json({ success: false, message: 'Invalid Google access token' });
+      }
+      const data = await userRes.json();
+      if (!data.email || !data.email_verified) {
+        return res.status(401).json({ success: false, message: 'Google email is not verified' });
+      }
+      profile = {
+        email: data.email.toLowerCase(),
+        name: data.name || data.email.split('@')[0],
+        avatar: data.picture
+      };
+    }
+
+    let user = await User.findOne({ email: profile.email });
+    if (!user) {
+      user = await User.create({
+        name: profile.name,
+        email: profile.email,
+        password: crypto.randomBytes(24).toString('hex'),
+        role: 'customer',
+        avatar: profile.avatar
+      });
+    }
+
+    if (user.status === 'blocked') {
+      return res.status(403).json({
+        success: false,
+        message: 'Your account has been suspended. Please contact administrator.'
+      });
+    }
+
+    sendTokenResponse(user, 200, res, `Welcome, ${user.name}!`);
+  } catch (err) {
+    next(err);
+  }
+};
+
 // @desc    Get current logged in user
 // @route   GET /api/auth/me
 // @access  Private
@@ -143,7 +355,7 @@ export const updateProfile = async (req, res, next) => {
     const fieldsToUpdate = {};
     if (name) fieldsToUpdate.name = name;
     if (phone) fieldsToUpdate.phone = phone;
-    if (avatar) fieldsToUpdate.avatar = avatar;
+    if (avatar !== undefined) fieldsToUpdate.avatar = avatar;
 
     const user = await User.findByIdAndUpdate(req.user.id, fieldsToUpdate, {
       new: true,
@@ -224,13 +436,130 @@ export const deleteAddress = async (req, res, next) => {
   }
 };
 
+// @desc    Set default address
+// @route   PATCH /api/auth/address/:addressId/default
+// @access  Private
+export const setDefaultAddress = async (req, res, next) => {
+  try {
+    const user = await User.findById(req.user.id);
+    let found = false;
+    user.addresses.forEach((a) => {
+      const match = a._id.toString() === req.params.addressId;
+      a.isDefault = match;
+      if (match) found = true;
+    });
+
+    if (!found) {
+      return res.status(404).json({ success: false, message: 'Address not found' });
+    }
+
+    await user.save();
+    res.status(200).json({ success: true, message: 'Default address updated', addresses: user.addresses });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Top up QuickBites Wallet balance
+// @route   POST /api/auth/wallet/topup
+// @access  Private
+export const topupWallet = async (req, res, next) => {
+  try {
+    if (req.user?.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'Self-service wallet top-up is disabled until payment gateway verification is connected.'
+      });
+    }
+
+    const amount = Number(req.body?.amount);
+    if (!Number.isFinite(amount) || amount < 50 || amount > 10000) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter a valid top-up amount between ₹50 and ₹10,000'
+      });
+    }
+
+    const targetUserId = req.body?.userId || req.user.id;
+    const roundedAmount = Number(amount.toFixed(2));
+    const user = await User.findByIdAndUpdate(
+      targetUserId,
+      {
+        $inc: { walletBalance: roundedAmount },
+        $push: {
+          walletTransactions: {
+            $each: [
+              {
+                type: 'credit',
+                amount: roundedAmount,
+                note: req.body?.note || 'Wallet Top-up',
+                createdAt: new Date()
+              }
+            ],
+            $position: 0,
+            $slice: 30
+          }
+        }
+      },
+      { new: true }
+    );
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: `₹${roundedAmount} added to TheQuickBites Money!`,
+      user,
+      walletBalance: user.walletBalance,
+      walletTransactions: user.walletTransactions || []
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Submit customer feedback
+// @route   POST /api/auth/feedback
+// @access  Private
+export const submitFeedback = async (req, res, next) => {
+  try {
+    const { rating, topic, message } = req.body;
+    const cleanMessage = typeof message === 'string' ? message.trim() : '';
+    if (!cleanMessage) {
+      return res.status(400).json({ success: false, message: 'Please write your feedback message' });
+    }
+
+    const user = await User.findById(req.user.id);
+    const numRating = Math.min(5, Math.max(1, Number(rating) || 5));
+
+    const feedback = await Feedback.create({
+      userId: req.user.id,
+      userName: user?.name || 'Customer',
+      userEmail: user?.email || '',
+      rating: numRating,
+      topic: typeof topic === 'string' && topic.trim() ? topic.trim() : 'App Experience',
+      message: cleanMessage
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'Thank you! Your feedback has been submitted.',
+      feedback
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
 // @desc    Forgot Password
 // @route   POST /api/auth/forgot-password
 // @access  Public
 export const forgotPassword = async (req, res, next) => {
   try {
-    const { email } = req.body;
-    const user = await User.findOne({ email });
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const user = await User.findOne({ email: normalizedEmail });
 
     if (!user) {
       return res.status(404).json({ success: false, message: 'No account registered with that email' });
@@ -251,6 +580,49 @@ export const forgotPassword = async (req, res, next) => {
     });
 
     res.status(200).json({ success: true, message: 'Password reset link sent to your email.' });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Reset Password using email token
+// @route   PUT /api/auth/reset-password/:token
+// @access  Public
+export const resetPassword = async (req, res, next) => {
+  try {
+    const rawToken = req.params?.token;
+    const newPassword = req.body?.password;
+
+    if (!rawToken || !newPassword || String(newPassword).length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'Valid reset token and a new password (minimum 6 characters) are required'
+      });
+    }
+
+    const hashedToken = crypto
+      .createHash('sha256')
+      .update(String(rawToken).trim())
+      .digest('hex');
+
+    const user = await User.findOne({
+      resetPasswordToken: hashedToken,
+      resetPasswordExpire: { $gt: Date.now() }
+    }).select('+resetPasswordToken +resetPasswordExpire');
+
+    if (!user) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password reset link is invalid or has expired'
+      });
+    }
+
+    user.password = String(newPassword);
+    user.resetPasswordToken = undefined;
+    user.resetPasswordExpire = undefined;
+    await user.save();
+
+    sendTokenResponse(user, 200, res, 'Password reset successful! You are now logged in.');
   } catch (err) {
     next(err);
   }

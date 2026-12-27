@@ -1,44 +1,48 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { useToast } from './ToastContext';
+import { useAuth } from './AuthContext';
 
 const WishlistContext = createContext(null);
 
+const readScopedList = (key) => {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved ? JSON.parse(saved) : [];
+  } catch {
+    return [];
+  }
+};
+
 export const WishlistProvider = ({ children }) => {
-  const [favouriteDishes, setFavouriteDishes] = useState(() => {
-    try {
-      const saved = localStorage.getItem('quickbite_wishlist_dishes');
-      return saved ? JSON.parse(saved) : [];
-    } catch (e) {
-      return [];
-    }
-  });
+  const { user } = useAuth();
+  const userScope = user?._id || 'guest';
+  const dishesKey = `quickbite_wishlist_dishes_${userScope}`;
+  const restKey = `quickbite_wishlist_restaurants_${userScope}`;
 
-  const [favouriteRestaurants, setFavouriteRestaurants] = useState(() => {
-    try {
-      const saved = localStorage.getItem('quickbite_wishlist_restaurants');
-      return saved ? JSON.parse(saved) : [];
-    } catch (e) {
-      return [];
-    }
-  });
-
+  const [favouriteDishes, setFavouriteDishes] = useState(() => readScopedList(dishesKey));
+  const [favouriteRestaurants, setFavouriteRestaurants] = useState(() => readScopedList(restKey));
   const { showToast } = useToast();
 
+  // Reload wishlist whenever active user changes so users never share saved lists
   useEffect(() => {
-    localStorage.setItem('quickbite_wishlist_dishes', JSON.stringify(favouriteDishes));
-    localStorage.setItem('quickbite_wishlist_restaurants', JSON.stringify(favouriteRestaurants));
-  }, [favouriteDishes, favouriteRestaurants]);
+    setFavouriteDishes(readScopedList(dishesKey));
+    setFavouriteRestaurants(readScopedList(restKey));
+  }, [dishesKey, restKey]);
+
+  useEffect(() => {
+    localStorage.setItem(dishesKey, JSON.stringify(favouriteDishes));
+    localStorage.setItem(restKey, JSON.stringify(favouriteRestaurants));
+  }, [favouriteDishes, favouriteRestaurants, dishesKey, restKey]);
 
   const toggleWishlistDish = (dish) => {
     setFavouriteDishes((prev) => {
       const exists = prev.some((d) => d._id === dish._id);
       if (exists) {
-        showToast(`Removed "${dish.name}" from favorites`, 'info');
+        showToast(`Removed "${dish.name}" from saved`, 'info');
         return prev.filter((d) => d._id !== dish._id);
-      } else {
-        showToast(`Added "${dish.name}" to favorites! ❤️`, 'success');
-        return [...prev, dish];
       }
+      showToast(`Saved "${dish.name}"`, 'success');
+      return [...prev, dish];
     });
   };
 
@@ -46,12 +50,11 @@ export const WishlistProvider = ({ children }) => {
     setFavouriteRestaurants((prev) => {
       const exists = prev.some((r) => r._id === restaurant._id);
       if (exists) {
-        showToast(`Removed "${restaurant.name}" from favorites`, 'info');
+        showToast(`Removed "${restaurant.name}" from saved`, 'info');
         return prev.filter((r) => r._id !== restaurant._id);
-      } else {
-        showToast(`Added "${restaurant.name}" to favorites! ❤️`, 'success');
-        return [...prev, restaurant];
       }
+      showToast(`Saved "${restaurant.name}"`, 'success');
+      return [...prev, restaurant];
     });
   };
 

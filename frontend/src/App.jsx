@@ -1,11 +1,11 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import Navbar from './components/common/Navbar';
 import Footer from './components/common/Footer';
 import Sidebar from './components/common/Sidebar';
 import BottomNav from './components/common/BottomNav';
 import CartDrawer from './components/common/CartDrawer';
-import BiteBot from './components/common/BiteBot';
+import AdminLaptopGuard from './components/common/AdminLaptopGuard';
 import { useAuth } from './context/AuthContext';
 
 // Customer Pages
@@ -47,6 +47,7 @@ import AdminSettings from './pages/admin/AdminSettings';
 // Auth Pages
 import LoginPage from './pages/auth/LoginPage';
 import RegisterPage from './pages/auth/RegisterPage';
+import VendorRegisterPage from './pages/auth/VendorRegisterPage';
 import ResetPasswordPage from './pages/auth/ResetPasswordPage';
 
 // Role Guard Component
@@ -56,7 +57,7 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
 
   if (loading) {
     return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '60vh', color: '#FF7900' }}>
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '60vh', color: '#E23744', fontWeight: 600 }}>
         Loading QuickBite session...
       </div>
     );
@@ -67,49 +68,105 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
   }
 
   if (allowedRoles && !allowedRoles.includes(user.role)) {
+    if (user.role === 'vendor') return <Navigate to="/vendor/dashboard" replace />;
+    if (user.role === 'admin') return <Navigate to="/admin/dashboard" replace />;
     return <Navigate to="/" replace />;
   }
 
   return children;
 };
 
+// Redirect Vendor/Admin away from Customer storefront routes so each role stays in its own portal
+const CustomerOnlyRoute = ({ children }) => {
+  const { user, isAuthenticated, loading } = useAuth();
+  if (loading) return null;
+  if (isAuthenticated && user?.role === 'vendor') {
+    return <Navigate to="/vendor/dashboard" replace />;
+  }
+  if (isAuthenticated && user?.role === 'admin') {
+    return <Navigate to="/admin/dashboard" replace />;
+  }
+  return children;
+};
+
 // Layout with Sidebar for Vendor and Admin
-const DashboardLayout = ({ children }) => {
-  return (
-    <div style={{ display: 'flex', minHeight: 'calc(100vh - 72px)', backgroundColor: '#111111' }}>
+const DashboardLayout = ({ children, requireLaptop = false }) => {
+  const layout = (
+    <div style={{ display: 'flex', minHeight: 'calc(100vh - 64px)', backgroundColor: '#FAF8F3', overflowX: 'hidden' }}>
       <Sidebar />
-      <main style={{ flex: 1, backgroundColor: '#111111', overflowY: 'auto', paddingBottom: '40px' }}>
+      <main style={{ flex: 1, minWidth: 0, backgroundColor: '#FAF8F3', overflowY: 'auto', overflowX: 'hidden', paddingBottom: '88px' }}>
         {children}
       </main>
     </div>
   );
+  return requireLaptop ? <AdminLaptopGuard>{layout}</AdminLaptopGuard> : layout;
 };
 
 function App() {
   const location = useLocation();
+  const { role } = useAuth();
+  const isStaffRole = role === 'vendor' || role === 'admin';
   const isDashboardView = location.pathname.startsWith('/vendor') || location.pathname.startsWith('/admin');
   const isSplashOrOnboarding = location.pathname === '/splash' || location.pathname === '/onboarding';
+  const isAuthPage =
+    location.pathname === '/login' ||
+    location.pathname === '/register' ||
+    location.pathname === '/vendor/register' ||
+    location.pathname.startsWith('/reset-password');
+  const hideChrome = isSplashOrOnboarding || isAuthPage;
+  const [showLaunchSplash, setShowLaunchSplash] = useState(
+    () => !isSplashOrOnboarding && !sessionStorage.getItem('tqb_splash_seen')
+  );
+
+  useEffect(() => {
+    if ('scrollRestoration' in window.history) {
+      window.history.scrollRestoration = 'manual';
+    }
+  }, []);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }, [location.pathname, location.search]);
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: '#111111' }}>
-      {!isSplashOrOnboarding && <Navbar />}
+    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: '#FFFFFF', color: '#1C1C1C' }}>
+      {showLaunchSplash && (
+        <SplashScreen onComplete={() => setShowLaunchSplash(false)} />
+      )}
+      {!hideChrome && <Navbar />}
 
       <div style={{ flex: 1 }}>
         <Routes>
-          {/* Customer & Public Routes */}
-          <Route path="/" element={<HomePage />} />
+          {/* Customer & Public Routes (Vendors/Admins automatically route to their own portal) */}
+          <Route path="/" element={<CustomerOnlyRoute><HomePage /></CustomerOnlyRoute>} />
           <Route path="/splash" element={<SplashScreen />} />
           <Route path="/onboarding" element={<OnboardingPage />} />
-          <Route path="/search" element={<SearchExplorePage />} />
-          <Route path="/restaurants" element={<RestaurantListingPage />} />
-          <Route path="/restaurant/:id" element={<RestaurantDetailPage />} />
-          <Route path="/wishlist" element={<WishlistPage />} />
-          <Route path="/checkout" element={<CheckoutPage />} />
-          <Route path="/orders/:id" element={<OrderTrackingPage />} />
+          <Route path="/search" element={<CustomerOnlyRoute><SearchExplorePage /></CustomerOnlyRoute>} />
+          <Route path="/restaurants" element={<CustomerOnlyRoute><RestaurantListingPage /></CustomerOnlyRoute>} />
+          <Route path="/restaurant/:id" element={<CustomerOnlyRoute><RestaurantDetailPage /></CustomerOnlyRoute>} />
+          <Route path="/wishlist" element={<CustomerOnlyRoute><WishlistPage /></CustomerOnlyRoute>} />
+          <Route
+            path="/checkout"
+            element={
+              <ProtectedRoute allowedRoles={['customer']}>
+                <CheckoutPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/orders/:id"
+            element={
+              <ProtectedRoute allowedRoles={['customer', 'vendor', 'admin']}>
+                <OrderTrackingPage />
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="/orders"
             element={
-              <ProtectedRoute allowedRoles={['customer', 'vendor', 'admin']}>
+              <ProtectedRoute allowedRoles={['customer']}>
                 <CustomerOrdersPage />
               </ProtectedRoute>
             }
@@ -117,7 +174,7 @@ function App() {
           <Route
             path="/profile"
             element={
-              <ProtectedRoute allowedRoles={['customer', 'vendor', 'admin']}>
+              <ProtectedRoute allowedRoles={['customer']}>
                 <CustomerProfilePage />
               </ProtectedRoute>
             }
@@ -126,6 +183,8 @@ function App() {
           {/* Auth Routes */}
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          <Route path="/vendor/register" element={<VendorRegisterPage />} />
+          <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
           <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
 
           {/* Vendor Portal Routes */}
@@ -190,12 +249,12 @@ function App() {
             }
           />
 
-          {/* Admin Portal Routes */}
+          {/* Admin Portal Routes (Laptop-Only Guarded) */}
           <Route
             path="/admin/dashboard"
             element={
               <ProtectedRoute allowedRoles={['admin']}>
-                <DashboardLayout>
+                <DashboardLayout requireLaptop>
                   <AdminDashboard />
                 </DashboardLayout>
               </ProtectedRoute>
@@ -205,7 +264,7 @@ function App() {
             path="/admin/users"
             element={
               <ProtectedRoute allowedRoles={['admin']}>
-                <DashboardLayout>
+                <DashboardLayout requireLaptop>
                   <AdminUserManagement />
                 </DashboardLayout>
               </ProtectedRoute>
@@ -215,7 +274,7 @@ function App() {
             path="/admin/restaurants"
             element={
               <ProtectedRoute allowedRoles={['admin']}>
-                <DashboardLayout>
+                <DashboardLayout requireLaptop>
                   <AdminRestaurantManagement />
                 </DashboardLayout>
               </ProtectedRoute>
@@ -225,7 +284,7 @@ function App() {
             path="/admin/vendor-approvals"
             element={
               <ProtectedRoute allowedRoles={['admin']}>
-                <DashboardLayout>
+                <DashboardLayout requireLaptop>
                   <AdminVendorApprovals />
                 </DashboardLayout>
               </ProtectedRoute>
@@ -235,7 +294,7 @@ function App() {
             path="/admin/food-management"
             element={
               <ProtectedRoute allowedRoles={['admin']}>
-                <DashboardLayout>
+                <DashboardLayout requireLaptop>
                   <AdminFoodManagement />
                 </DashboardLayout>
               </ProtectedRoute>
@@ -245,7 +304,7 @@ function App() {
             path="/admin/categories"
             element={
               <ProtectedRoute allowedRoles={['admin']}>
-                <DashboardLayout>
+                <DashboardLayout requireLaptop>
                   <AdminCategoryManagement />
                 </DashboardLayout>
               </ProtectedRoute>
@@ -255,7 +314,7 @@ function App() {
             path="/admin/orders"
             element={
               <ProtectedRoute allowedRoles={['admin']}>
-                <DashboardLayout>
+                <DashboardLayout requireLaptop>
                   <AdminOrderManagement />
                 </DashboardLayout>
               </ProtectedRoute>
@@ -265,7 +324,7 @@ function App() {
             path="/admin/payments"
             element={
               <ProtectedRoute allowedRoles={['admin']}>
-                <DashboardLayout>
+                <DashboardLayout requireLaptop>
                   <AdminPayments />
                 </DashboardLayout>
               </ProtectedRoute>
@@ -275,7 +334,7 @@ function App() {
             path="/admin/coupons"
             element={
               <ProtectedRoute allowedRoles={['admin']}>
-                <DashboardLayout>
+                <DashboardLayout requireLaptop>
                   <AdminCouponManagement />
                 </DashboardLayout>
               </ProtectedRoute>
@@ -285,7 +344,7 @@ function App() {
             path="/admin/reviews-complaints"
             element={
               <ProtectedRoute allowedRoles={['admin']}>
-                <DashboardLayout>
+                <DashboardLayout requireLaptop>
                   <AdminReviewsComplaints />
                 </DashboardLayout>
               </ProtectedRoute>
@@ -295,7 +354,7 @@ function App() {
             path="/admin/reports"
             element={
               <ProtectedRoute allowedRoles={['admin']}>
-                <DashboardLayout>
+                <DashboardLayout requireLaptop>
                   <AdminReportsAnalytics />
                 </DashboardLayout>
               </ProtectedRoute>
@@ -305,7 +364,7 @@ function App() {
             path="/admin/permissions"
             element={
               <ProtectedRoute allowedRoles={['admin']}>
-                <DashboardLayout>
+                <DashboardLayout requireLaptop>
                   <AdminAdminsPermissions />
                 </DashboardLayout>
               </ProtectedRoute>
@@ -315,7 +374,7 @@ function App() {
             path="/admin/settings"
             element={
               <ProtectedRoute allowedRoles={['admin']}>
-                <DashboardLayout>
+                <DashboardLayout requireLaptop>
                   <AdminSettings />
                 </DashboardLayout>
               </ProtectedRoute>
@@ -327,17 +386,14 @@ function App() {
         </Routes>
       </div>
 
-      {/* Cart Slide-Over Drawer */}
-      <CartDrawer />
+      {/* Cart Slide-Over Drawer (Customer only) */}
+      {!isStaffRole && <CartDrawer />}
 
-      {/* Interactive AI Food Assistant Chatbot */}
-      {!isSplashOrOnboarding && <BiteBot />}
-
-      {/* Mobile Bottom Navigation for Customer */}
-      {!isDashboardView && !isSplashOrOnboarding && <BottomNav />}
+      {/* Mobile Bottom Navigation (Hidden for Laptop-only Admin) */}
+      {!hideChrome && role !== 'admin' && <BottomNav />}
 
       {/* Footer on public views */}
-      {!isDashboardView && !isSplashOrOnboarding && <Footer />}
+      {!isDashboardView && !hideChrome && <Footer />}
     </div>
   );
 }

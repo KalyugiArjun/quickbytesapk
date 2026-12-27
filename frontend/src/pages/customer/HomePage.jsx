@@ -1,71 +1,377 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Search,
-  SlidersHorizontal,
   MapPin,
-  ChevronRight,
-  Flame,
-  Star,
-  Clock,
-  Sparkles,
+  ChevronDown,
+  User,
+  X,
   Tag,
+  Clock,
+  Star,
   ShoppingBag,
-  Bell,
-  Menu
+  ChevronRight,
+  ChevronLeft,
+  ShieldCheck,
+  UtensilsCrossed,
+  RotateCcw
 } from 'lucide-react';
 import api from '../../services/api';
-import { MOCK_CATEGORIES, MOCK_DISHES, MOCK_RESTAURANTS, MOCK_PROMO_BANNERS } from '../../data/mockData';
+import RestaurantCard from '../../components/common/RestaurantCard';
 import FoodCard from '../../components/common/FoodCard';
 import FoodDetailModal from '../../components/common/FoodDetailModal';
 import LocationModal from '../../components/common/LocationModal';
-import RestaurantCard from '../../components/common/RestaurantCard';
 import BottomNav from '../../components/common/BottomNav';
+import Button from '../../components/common/Button';
+import { Skeleton } from '../../components/common/Skeleton';
 import { useLocationContext } from '../../context/LocationContext';
 import { useAuth } from '../../context/AuthContext';
+import { useCart } from '../../context/CartContext';
 import { useToast } from '../../context/ToastContext';
+
+const SEARCH_PROMPTS = [
+  'Search "Masala Maggi"...',
+  'Search "Steamed Momos"...',
+  'Search "Fulki / Pani Puri"...',
+  'Search "Desi Chowmein"...',
+  'Search "Samosa & Chai"...'
+];
+
+const DISH_TABS = [
+  { id: 'popular', label: 'Popular' },
+  { id: 'budget', label: 'Under ₹99' },
+  { id: 'bestsellers', label: 'Bestsellers' },
+  { id: 'quick', label: 'Quick Bites' }
+];
+
+const getMealMomentLabel = () => {
+  const hr = new Date().getHours();
+  if (hr < 11) return 'Morning breakfast & chai picks';
+  if (hr < 16) return 'Afternoon lunch favourites';
+  if (hr < 19) return 'Evening snacks & cravings';
+  return 'Tonight’s dinner specials';
+};
+
+const normalizeDish = (item) => {
+  const restObj = item.restaurantId && typeof item.restaurantId === 'object' ? item.restaurantId : null;
+  return {
+    ...item,
+    restaurantId: restObj ? restObj._id : item.restaurantId,
+    restaurantName: restObj?.name || item.restaurantName || 'QuickBite Kitchen',
+    restaurantObj: restObj
+  };
+};
 
 const HomePage = () => {
   const navigate = useNavigate();
+  const {
+    currentLocation,
+    coordinates,
+    radiusKm,
+    locationStatus,
+    locationError,
+    detectGpsLocation,
+    setIsLocationModalOpen
+  } = useLocationContext();
+  const { isAuthenticated, user } = useAuth();
+  const { itemCount, subtotal, setIsCartOpen, addToCart } = useCart();
   const { showToast } = useToast();
-  const { user, isAuthenticated } = useAuth();
-  const { currentLocation, setIsLocationModalOpen } = useLocationContext();
 
-  const [restaurants, setRestaurants] = useState(MOCK_RESTAURANTS);
-  const [categories, setCategories] = useState(MOCK_CATEGORIES);
-  const [dishes, setDishes] = useState(MOCK_DISHES);
+  const [restaurants, setRestaurants] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [dishes, setDishes] = useState([]);
+  const [offers, setOffers] = useState([]);
+  const [siteConfig, setSiteConfig] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [activeOrder, setActiveOrder] = useState(null);
+  const [pastOrders, setPastOrders] = useState([]);
+  const [recentDishes, setRecentDishes] = useState([]);
+  const [copiedCode, setCopiedCode] = useState(null);
+  const [heroIndex, setHeroIndex] = useState(0);
+  const [promptIndex, setPromptIndex] = useState(0);
+  const touchStartX = useRef(null);
+
   const [selectedCategory, setSelectedCategory] = useState(null);
+  const [dishTab, setDishTab] = useState('popular');
+  const [pureVegOnly, setPureVegOnly] = useState(() => {
+    try {
+      return localStorage.getItem('tqb_veg_default') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [fastDeliveryOnly, setFastDeliveryOnly] = useState(false);
+  const [topRatedOnly, setTopRatedOnly] = useState(false);
+  const [under200Only, setUnder200Only] = useState(false);
+  const [sortBy, setSortBy] = useState('recommended');
   const [searchVal, setSearchVal] = useState('');
-  const [currentSlide, setCurrentSlide] = useState(0);
-
-  // Selected dish for popup details (Screen 1)
   const [detailDish, setDetailDish] = useState(null);
+  const [cartBarDismissed, setCartBarDismissed] = useState(false);
+  const hideOrderAgainKey = `quickbite_hide_reorder_${user?._id || 'guest'}`;
+  const [hideOrderAgain, setHideOrderAgain] = useState(() => {
+    try {
+      return localStorage.getItem(`quickbite_hide_reorder_${user?._id || 'guest'}`) === 'true';
+    } catch {
+      return false;
+    }
+  });
 
-  // Auto carousel slide every 5 seconds
   useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentSlide((prev) => (prev + 1) % MOCK_PROMO_BANNERS.length);
-    }, 5000);
-    return () => clearInterval(timer);
+    try {
+      setHideOrderAgain(localStorage.getItem(hideOrderAgainKey) === 'true');
+    } catch {
+      setHideOrderAgain(false);
+    }
+  }, [hideOrderAgainKey]);
+
+  const handleHideOrderAgain = () => {
+    setHideOrderAgain(true);
+    try {
+      localStorage.setItem(hideOrderAgainKey, 'true');
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
+  const handleClearRecentDishes = () => {
+    setRecentDishes([]);
+    try {
+      localStorage.removeItem(recentStorageKey);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  useEffect(() => {
+    if (itemCount === 0) setCartBarDismissed(false);
+  }, [itemCount]);
+
+  useEffect(() => {
+    const promptTimer = setInterval(() => {
+      setPromptIndex((prev) => (prev + 1) % SEARCH_PROMPTS.length);
+    }, 2600);
+    return () => clearInterval(promptTimer);
   }, []);
 
-  // Fetch real data if backend is reachable, fallback gracefully
+  // Scroll-triggered reveal animations for HomePage sections
   useEffect(() => {
+    const nodes = document.querySelectorAll('.home-reveal');
+    if (!nodes.length) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      nodes.forEach((el) => el.classList.add('home-reveal--visible'));
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('home-reveal--visible');
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.01, rootMargin: '0px 0px 80px 0px' }
+    );
+
+    nodes.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [loading, pastOrders.length, recentDishes.length, restaurants.length]);
+
+  // Load A-to-Z data directly from Backend REST APIs (MongoDB)
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+
+    const restParams = new URLSearchParams();
+    if (coordinates?.lat != null && coordinates?.lng != null) {
+      restParams.set('lat', String(coordinates.lat));
+      restParams.set('lng', String(coordinates.lng));
+      restParams.set('radiusKm', String(radiusKm || 15));
+    }
+    const restUrl = restParams.toString() ? `/restaurants?${restParams.toString()}` : '/restaurants';
+
     Promise.all([
-      api.get('/restaurants'),
-      api.get('/categories')
+      api.get(restUrl),
+      api.get('/categories'),
+      api.get('/menu?homeOnly=true'),
+      api.get('/coupons'),
+      api.get('/admin/site-config').catch(() => ({ data: null }))
     ])
-      .then(([resRest, resCat]) => {
-        if (resRest.data?.success && resRest.data.data.length > 0) {
-          setRestaurants(resRest.data.data);
+      .then(([resRest, resCat, resMenu, resCoupons, resConfig]) => {
+        if (cancelled) return;
+        if (resRest.data?.success) setRestaurants(resRest.data.data || []);
+        if (resCat.data?.success) setCategories(resCat.data.categories || []);
+        if (resMenu.data?.success) setDishes((resMenu.data.items || []).map(normalizeDish));
+        if (resConfig?.data?.success && resConfig.data.config) {
+          setSiteConfig(resConfig.data.config);
+        }
+        if (resCoupons.data?.success) {
+          const mapped = (resCoupons.data.coupons || []).map((c) => ({
+            code: c.code,
+            badge: c.title || 'Featured Deal',
+            title:
+              c.discountType === 'percentage'
+                ? `${c.discountValue}% OFF up to ₹${c.maxDiscount || 150}`
+                : `Flat ₹${c.discountValue} OFF`,
+            subtitle: c.description || (c.minOrderValue ? `Min order ₹${c.minOrderValue}` : '')
+          }));
+          setOffers(mapped);
         }
       })
-      .catch(() => {
-        // Keeps mock data seamlessly
+      .catch((err) => {
+        if (!cancelled) {
+          console.error('Failed to load home data:', err);
+          showToast('Could not reach QuickBite server', 'error');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
-  }, []);
 
-  const handleSearch = (e) => {
+    return () => {
+      cancelled = true;
+    };
+  }, [showToast, coordinates?.lat, coordinates?.lng, radiusKm]);
+
+  // Build hero slides from Featured Kitchens & Signature Dishes (no duplication with Deals)
+  const featuredKitchens = restaurants.filter((r) => r.isFeatured);
+  const spotlightSource = featuredKitchens.length > 0 ? featuredKitchens : restaurants;
+  const heroSlides = spotlightSource.slice(0, 4).map((rest) => {
+    const signatureDish =
+      dishes.find((d) => d.restaurantId === rest._id && d.isBestseller) ||
+      dishes.find((d) => d.restaurantId === rest._id);
+    const dishPrice = signatureDish
+      ? Math.round(signatureDish.discountPrice || signatureDish.price)
+      : null;
+    const distLabel =
+      rest.distanceKm != null
+        ? rest.distanceKm < 1
+          ? `${Math.round(rest.distanceKm * 1000)} m`
+          : `${Number(rest.distanceKm).toFixed(1).replace(/\.0$/, '')} km`
+        : null;
+    return {
+      id: rest._id,
+      badge: [
+        `${rest.rating || 4.8} ★`,
+        `${rest.deliveryTimeMinutes ?? 10} min`,
+        distLabel
+      ]
+        .filter(Boolean)
+        .join(' • '),
+      title: rest.name,
+      subtitle: signatureDish
+        ? `Chef’s Special: ${signatureDish.name} • ₹${dishPrice}`
+        : rest.tagline || rest.cuisineType?.join(', '),
+      restaurantId: rest._id,
+      dish: signatureDish || null,
+      image:
+        rest.bannerImage ||
+        signatureDish?.image ||
+        'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=800&q=80'
+    };
+  });
+
+  useEffect(() => {
+    if (heroSlides.length <= 1) return;
+    const timer = setInterval(() => {
+      setHeroIndex((prev) => (prev + 1) % heroSlides.length);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [heroSlides.length]);
+
+  const recentStorageKey = `quickbite_recent_dishes_${user?._id || 'guest'}`;
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(recentStorageKey) || '[]');
+      setRecentDishes(Array.isArray(saved) ? saved : []);
+    } catch {
+      setRecentDishes([]);
+    }
+  }, [recentStorageKey]);
+
+  useEffect(() => {
+    if (!isAuthenticated || user?.role !== 'customer') {
+      setActiveOrder(null);
+      setPastOrders([]);
+      return;
+    }
+
+    const loadMyOrders = () => {
+      api
+        .get('/orders/my-orders')
+        .then((res) => {
+          if (res.data?.success && Array.isArray(res.data.orders)) {
+            const allOrders = res.data.orders;
+            const live = allOrders.find(
+              (o) => !['delivered', 'cancelled'].includes(o.orderStatus)
+            );
+            const delivered = allOrders
+              .filter((o) => o.orderStatus === 'delivered')
+              .slice(0, 5);
+            setActiveOrder(live || null);
+            setPastOrders(delivered);
+          }
+        })
+        .catch(() => {
+          setActiveOrder(null);
+          setPastOrders([]);
+        });
+    };
+
+    loadMyOrders();
+    window.addEventListener('tqb:order-update', loadMyOrders);
+    return () => window.removeEventListener('tqb:order-update', loadMyOrders);
+  }, [isAuthenticated, user?._id, user?.role]);
+
+  const handleOpenDishDetail = (item) => {
+    if (!item) return;
+    setDetailDish(item);
+    setRecentDishes((prev) => {
+      const next = [item, ...prev.filter((d) => d._id !== item._id)].slice(0, 8);
+      try {
+        localStorage.setItem(recentStorageKey, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  const handleReorderOrder = (order) => {
+    if (!order?.items?.length) return;
+    const restObj =
+      order.restaurantId && typeof order.restaurantId === 'object'
+        ? order.restaurantId
+        : restaurants.find((r) => r._id === order.restaurantId) || {
+            _id: order.restaurantId,
+            name: 'QuickBite Kitchen'
+          };
+
+    order.items.forEach((orderItem) => {
+      const matchedDish = dishes.find(
+        (d) =>
+          (orderItem.menuItemId && d._id === orderItem.menuItemId) ||
+          (d.name === orderItem.name && d.restaurantId === restObj._id)
+      );
+      const itemToAdd = matchedDish || {
+        _id: orderItem.menuItemId || `${order._id}-${orderItem.name}`,
+        restaurantId: restObj._id,
+        name: orderItem.name,
+        price: orderItem.price,
+        image:
+          orderItem.image ||
+          'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80',
+        isVeg: true
+      };
+      addToCart(itemToAdd, restObj, orderItem.quantity || 1);
+    });
+    showToast(`Added items from ${restObj.name} to cart`, 'success');
+    setIsCartOpen(true);
+  };
+
+  const handleSearchSubmit = (e) => {
     e.preventDefault();
     if (searchVal.trim()) {
       navigate(`/search?q=${encodeURIComponent(searchVal.trim())}`);
@@ -74,430 +380,796 @@ const HomePage = () => {
     }
   };
 
-  const handleCategoryClick = (cat) => {
-    if (selectedCategory === cat.name) {
-      setSelectedCategory(null);
-    } else {
-      setSelectedCategory(cat.name);
-    }
+  const handleCategoryClick = (catName) => {
+    navigate(`/search?category=${encodeURIComponent(catName)}`);
   };
 
-  const filteredDishes = selectedCategory
-    ? dishes.filter(
-        (d) =>
-          d.category?.toLowerCase() === selectedCategory.toLowerCase() ||
-          d.categoryName?.toLowerCase() === selectedCategory.toLowerCase()
-      )
-    : dishes;
+  const handleCopyOffer = (code) => {
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(code).catch(() => {});
+    }
+    setCopiedCode(code);
+    showToast(`Coupon ${code} copied`, 'success');
+    setTimeout(() => setCopiedCode(null), 2000);
+  };
 
-  // Featured foods (top 4 or 6)
-  const featuredFoods = filteredDishes.slice(0, 6);
+  const handleHeroSwipeStart = (e) => {
+    touchStartX.current = e.touches[0].clientX;
+  };
+
+  const handleHeroSwipeEnd = (e) => {
+    if (touchStartX.current == null || heroSlides.length <= 1) return;
+    const diff = touchStartX.current - e.changedTouches[0].clientX;
+    if (diff > 40) {
+      setHeroIndex((prev) => (prev + 1) % heroSlides.length);
+    } else if (diff < -40) {
+      setHeroIndex((prev) => (prev - 1 + heroSlides.length) % heroSlides.length);
+    }
+    touchStartX.current = null;
+  };
+
+  const clearAllFilters = () => {
+    setSelectedCategory(null);
+    setPureVegOnly(false);
+    setFastDeliveryOnly(false);
+    setTopRatedOnly(false);
+    setUnder200Only(false);
+    setDishTab('popular');
+    setSearchVal('');
+    setSortBy('recommended');
+  };
+
+  const hasActiveFilters = Boolean(
+    selectedCategory || pureVegOnly || fastDeliveryOnly || topRatedOnly || under200Only || searchVal.trim()
+  );
+
+  const searchLower = searchVal.trim().toLowerCase();
+
+  const filteredRestaurants = restaurants
+    .filter((rest) => {
+      if (rest.isOpen === false) return false;
+      if (pureVegOnly && !rest.isPureVeg) return false;
+      if (fastDeliveryOnly && (rest.deliveryTimeMinutes || 15) > 10) return false;
+      if (topRatedOnly && (rest.rating || 0) < 4.8) return false;
+
+      if (selectedCategory) {
+        const needle = selectedCategory.toLowerCase();
+        const cuisineMatch = (rest.cuisineType || []).some((c) => c.toLowerCase().includes(needle));
+        const textMatch = `${rest.name || ''} ${rest.tagline || ''}`.toLowerCase().includes(needle);
+        const dishMatch = dishes.some(
+          (d) =>
+            d.restaurantId === rest._id &&
+            (d.categoryName || '').toLowerCase().includes(needle)
+        );
+        if (!cuisineMatch && !textMatch && !dishMatch) return false;
+      }
+
+      if (searchLower) {
+        const restMatch = `${rest.name || ''} ${rest.tagline || ''} ${(rest.cuisineType || []).join(' ')}`
+          .toLowerCase()
+          .includes(searchLower);
+        const dishMatch = dishes.some(
+          (d) =>
+            d.restaurantId === rest._id &&
+            `${d.name || ''} ${d.categoryName || ''}`.toLowerCase().includes(searchLower)
+        );
+        if (!restMatch && !dishMatch) return false;
+      }
+
+      return true;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'fastest') return (a.deliveryTimeMinutes || 30) - (b.deliveryTimeMinutes || 30);
+      if (sortBy === 'rating') return (b.rating || 0) - (a.rating || 0);
+      if (a.distanceType === 'geographical' && b.distanceType === 'geographical' && a.distanceKm !== b.distanceKm) {
+        return a.distanceKm - b.distanceKm;
+      }
+      return (
+        Number(b.priorityOrder ?? 100) - Number(a.priorityOrder ?? 100) ||
+        (b.isFeatured ? 1 : 0) - (a.isFeatured ? 1 : 0)
+      );
+    });
+
+  const filteredDishes = dishes
+    .filter((d) => {
+      const effPrice = d.discountPrice || d.price;
+      if (pureVegOnly && !d.isVeg) return false;
+      if (topRatedOnly && (d.rating || 0) < 4.8) return false;
+      if (under200Only && effPrice >= 200) return false;
+
+      if (dishTab === 'budget' && effPrice >= 100) return false;
+      if (dishTab === 'bestsellers' && !d.isBestseller) return false;
+      if (dishTab === 'quick') {
+        const prep = parseInt(d.preparationTime, 10);
+        if (!Number.isNaN(prep) && prep > 18) return false;
+      }
+
+      if (selectedCategory) {
+        const catLower = selectedCategory.toLowerCase();
+        const dCatName = (d.categoryName || '').toLowerCase();
+        if (!dCatName.includes(catLower) && !catLower.includes(dCatName)) {
+          return false;
+        }
+      }
+
+      if (searchLower) {
+        const dishMatch = `${d.name || ''} ${d.categoryName || ''} ${d.restaurantName || ''}`
+          .toLowerCase()
+          .includes(searchLower);
+        if (!dishMatch) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      const pA = a.discountPrice || a.price;
+      const pB = b.discountPrice || b.price;
+      if (sortBy === 'priceAsc') return pA - pB;
+      if (sortBy === 'rating') return (b.rating || 0) - (a.rating || 0);
+      return (
+        Number(b.homePriority || 0) - Number(a.homePriority || 0) ||
+        (b.isBestseller ? 1 : 0) - (a.isBestseller ? 1 : 0)
+      );
+    })
+    .slice(0, searchLower || selectedCategory || dishTab !== 'popular' ? 12 : 6);
+
+  const activeHero = heroSlides[heroIndex % Math.max(1, heroSlides.length)];
 
   return (
-    <div style={{ minHeight: '100vh', paddingBottom: '90px', backgroundColor: '#0F0F0F' }}>
-      <div className="container" style={{ paddingTop: '16px' }}>
-        
-        {/* Top App Bar matching Screen 2 */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: '20px'
-          }}
-        >
-          {/* User Info / Greeting */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div
-              style={{
-                width: '44px',
-                height: '44px',
-                borderRadius: '50%',
-                overflow: 'hidden',
-                border: '2px solid #FF7200',
-                padding: '1px',
-                backgroundColor: '#1E1E1E'
-              }}
-            >
-              <img
-                src={user?.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&q=80'}
-                alt="User"
-                style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }}
-              />
-            </div>
-
-            <div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: '#FFFFFF', lineHeight: 1.2 }}>
-                Hello, {user?.name ? user.name.split(' ')[0] : 'Jhon'}
-              </div>
-              <div
+    <div className="home-page">
+      <div className="home-sticky-top">
+        <div className="container">
+          <header className="home-header">
+            <div className="home-location-row">
+              <button
+                type="button"
+                className="home-location-btn"
                 onClick={() => setIsLocationModalOpen(true)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  fontSize: '12px',
-                  color: '#9E9E9E',
-                  cursor: 'pointer',
-                  marginTop: '2px'
-                }}
               >
-                <MapPin size={12} color="#FF7200" />
-                <span>{currentLocation || 'California, USA'}</span>
-              </div>
+                <MapPin size={20} className="home-location-icon" />
+                <span className="home-location-text">
+                  <span className="home-location-label">
+                    Deliver to{coordinates ? ` • ${coordinates.lat.toFixed(4)}, ${coordinates.lng.toFixed(4)}` : ''}
+                  </span>
+                  <span className="home-location-value">
+                    {currentLocation || 'Select location'}
+                    <ChevronDown size={15} />
+                  </span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="home-mobile-account-btn"
+                onClick={() => navigate(isAuthenticated ? '/profile' : '/login')}
+                aria-label="Account"
+              >
+                <User size={18} />
+              </button>
             </div>
-          </div>
 
-          {/* Right Action Button (Dark Circular Pill) */}
-          <button
-            onClick={() => navigate('/search')}
-            style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '50%',
-              backgroundColor: '#1E1E1E',
-              border: '1px solid rgba(255, 255, 255, 0.08)',
-              color: '#FFFFFF',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer'
-            }}
-            aria-label="Filter foods"
-          >
-            <SlidersHorizontal size={18} color="#FFFFFF" />
-          </button>
-        </div>
-
-        {/* Search Bar with Orange Filter Icon matching Screen 2 */}
-        <form
-          onSubmit={handleSearch}
-          style={{
-            position: 'relative',
-            display: 'flex',
-            alignItems: 'center',
-            marginBottom: '24px'
-          }}
-        >
-          <div
-            style={{
-              position: 'absolute',
-              left: '16px',
-              pointerEvents: 'none',
-              display: 'flex',
-              alignItems: 'center',
-              color: '#737373'
-            }}
-          >
-            <Search size={18} />
-          </div>
-
-          <input
-            type="text"
-            placeholder="Search foods..."
-            value={searchVal}
-            onChange={(e) => setSearchVal(e.target.value)}
-            style={{
-              width: '100%',
-              height: '50px',
-              backgroundColor: '#1E1E1E',
-              border: '1px solid rgba(255, 255, 255, 0.08)',
-              borderRadius: '9999px',
-              padding: '0 54px 0 46px',
-              color: '#FFFFFF',
-              fontSize: '14px',
-              outline: 'none',
-              transition: 'border-color 0.2s ease, box-shadow 0.2s ease'
-            }}
-            onFocus={(e) => {
-              e.target.style.borderColor = '#FF7200';
-              e.target.style.boxShadow = '0 0 16px rgba(255, 114, 0, 0.2)';
-            }}
-            onBlur={(e) => {
-              e.target.style.borderColor = 'rgba(255, 255, 255, 0.08)';
-              e.target.style.boxShadow = 'none';
-            }}
-          />
-
-          {/* Orange Circular Filter Button on Right */}
-          <button
-            type="submit"
-            style={{
-              position: 'absolute',
-              right: '6px',
-              width: '38px',
-              height: '38px',
-              borderRadius: '50%',
-              backgroundColor: '#FF7200',
-              backgroundImage: 'linear-gradient(135deg, #FF7200 0%, #FF5500 100%)',
-              border: 'none',
-              color: '#FFFFFF',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-              boxShadow: '0 2px 10px rgba(255, 114, 0, 0.4)'
-            }}
-            aria-label="Filter Search"
-          >
-            <SlidersHorizontal size={16} />
-          </button>
-        </form>
-
-        {/* Circular Categories Carousel matching Screen 2 */}
-        <div style={{ marginBottom: '28px' }}>
-          <div className="category-scroll-container">
-            {categories.map((cat) => {
-              const isActive = selectedCategory === cat.name;
-              return (
-                <div
-                  key={cat.id || cat.name}
-                  onClick={() => handleCategoryClick(cat)}
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: '8px',
-                    cursor: 'pointer',
-                    flexShrink: 0
-                  }}
-                >
-                  {/* Circular Button Container */}
-                  <div
-                    style={{
-                      width: '64px',
-                      height: '64px',
-                      borderRadius: '50%',
-                      backgroundColor: isActive ? 'rgba(255, 114, 0, 0.15)' : '#1E1E1E',
-                      border: isActive ? '2px solid #FF7200' : '1px solid rgba(255, 255, 255, 0.08)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      overflow: 'hidden',
-                      padding: '4px',
-                      boxShadow: isActive ? '0 4px 16px rgba(255, 114, 0, 0.3)' : '0 4px 10px rgba(0,0,0,0.3)',
-                      transition: 'all 0.2s ease'
-                    }}
-                  >
-                    <img
-                      src={cat.image}
-                      alt={cat.name}
-                      style={{
-                        width: '100%',
-                        height: '100%',
-                        borderRadius: '50%',
-                        objectFit: 'cover'
-                      }}
-                      onError={(e) => {
-                        e.currentTarget.src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80';
-                      }}
-                    />
-                  </div>
-
-                  {/* Category Name */}
-                  <span
-                    style={{
-                      fontSize: '12px',
-                      fontWeight: isActive ? 700 : 500,
-                      color: isActive ? '#FF7200' : '#A3A3A3',
-                      transition: 'color 0.2s ease'
-                    }}
-                  >
-                    {cat.name}
+            <div className="home-search-row">
+              <form className="home-search-form" onSubmit={handleSearchSubmit}>
+                <div className="home-search-input-wrap">
+                  <span className="home-search-icon">
+                    <Search size={18} />
                   </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Featured Food Section Header matching Screen 2 */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: '16px'
-          }}
-        >
-          <h3 style={{ fontSize: '20px', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>
-            Featured Food
-          </h3>
-
-          <Link
-            to="/search"
-            style={{
-              fontSize: '13px',
-              fontWeight: 700,
-              color: '#FF7200',
-              textDecoration: 'none',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '2px'
-            }}
-          >
-            <span>See All</span>
-            <ChevronRight size={15} />
-          </Link>
-        </div>
-
-        {/* 2-Column Food Grid matching Screen 2 */}
-        <div className="featured-food-grid" style={{ marginBottom: '32px' }}>
-          {featuredFoods.map((dish) => (
-            <FoodCard
-              key={dish._id}
-              item={dish}
-              restaurant={restaurants.find((r) => r._id === dish.restaurantId)}
-              onSelectDish={(item, rest) => setDetailDish(item)}
-            />
-          ))}
-        </div>
-
-        {/* Unslopped Deal Banner Carousel */}
-        {(() => {
-          const activeBanner = MOCK_PROMO_BANNERS[currentSlide] || MOCK_PROMO_BANNERS[0];
-          return (
-            <div style={{ marginBottom: '36px' }}>
-              <div
-                style={{
-                  position: 'relative',
-                  borderRadius: '24px',
-                  overflow: 'hidden',
-                  border: '1px solid rgba(255, 255, 255, 0.08)',
-                  backgroundColor: '#1A1A1A',
-                  padding: '24px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  boxShadow: '0 12px 30px rgba(0, 0, 0, 0.5)'
-                }}
-              >
-                <div style={{ maxWidth: '340px' }}>
-                  <span
-                    style={{
-                      backgroundColor: 'rgba(255, 114, 0, 0.15)',
-                      color: '#FF7200',
-                      border: '1px solid rgba(255, 114, 0, 0.4)',
-                      padding: '4px 10px',
-                      borderRadius: '9999px',
-                      fontSize: '11px',
-                      fontWeight: 800
-                    }}
-                  >
-                    {activeBanner.badge}
-                  </span>
-                  <h3 style={{ fontSize: '20px', fontWeight: 800, color: '#FFFFFF', margin: '10px 0 6px 0' }}>
-                    {activeBanner.title}
-                  </h3>
-                  <p style={{ color: '#9E9E9E', fontSize: '13px', margin: '0 0 14px 0' }}>
-                    {activeBanner.subtitle}
-                  </p>
-
-                  <button
-                    onClick={() => {
-                      if (navigator && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-                        navigator.clipboard.writeText(activeBanner.code).catch(() => {});
-                      }
-                      showToast(`Coupon ${activeBanner.code} copied!`, 'success');
-                    }}
-                    style={{
-                      backgroundColor: '#FF7200',
-                      border: 'none',
-                      borderRadius: '9999px',
-                      padding: '8px 18px',
-                      color: '#FFFFFF',
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px'
-                    }}
-                  >
-                    <Tag size={13} />
-                    <span>Apply {activeBanner.code}</span>
-                  </button>
-                </div>
-
-                <div
-                  style={{
-                    width: '120px',
-                    height: '120px',
-                    borderRadius: '50%',
-                    overflow: 'hidden',
-                    flexShrink: 0,
-                    border: '3px solid #282828',
-                    boxShadow: '0 8px 24px rgba(0,0,0,0.6)'
-                  }}
-                >
-                  <img
-                    src={activeBanner.image}
-                    alt="Promo"
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  <input
+                    type="text"
+                    className="home-search-input"
+                    placeholder={SEARCH_PROMPTS[promptIndex]}
+                    value={searchVal}
+                    onChange={(e) => setSearchVal(e.target.value)}
                   />
+                  {searchVal && (
+                    <button
+                      type="button"
+                      className="qb-search-clear"
+                      onClick={() => setSearchVal('')}
+                      aria-label="Clear search"
+                    >
+                      <X size={16} />
+                    </button>
+                  )}
                 </div>
-              </div>
+              </form>
+
+              <button
+                type="button"
+                className={`home-veg-switch ${pureVegOnly ? 'home-veg-switch--active' : ''}`}
+                onClick={() => {
+                  const next = !pureVegOnly;
+                  setPureVegOnly(next);
+                  try {
+                    localStorage.setItem('tqb_veg_default', String(next));
+                  } catch {
+                    // Ignore storage errors
+                  }
+                }}
+                aria-pressed={pureVegOnly}
+                aria-label="Toggle Pure Veg Mode"
+              >
+                <span>VEG</span>
+                <span className="home-veg-switch__track">
+                  <span className="home-veg-switch__thumb" />
+                </span>
+              </button>
             </div>
-          );
-        })()}
-
-        {/* Nearby Gourmet Kitchens */}
-        <div style={{ marginBottom: '32px' }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: '16px'
-            }}
-          >
-            <h3 style={{ fontSize: '20px', fontWeight: 800, color: '#FFFFFF', margin: 0 }}>
-              Top Kitchens Near You
-            </h3>
-            <Link
-              to="/restaurants"
-              style={{
-                fontSize: '13px',
-                fontWeight: 700,
-                color: '#FF7200',
-                textDecoration: 'none',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '2px'
-              }}
-            >
-              <span>Explore All</span>
-              <ChevronRight size={15} />
-            </Link>
-          </div>
-
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-              gap: '18px'
-            }}
-          >
-            {restaurants.slice(0, 3).map((rest) => (
-              <RestaurantCard key={rest._id} restaurant={rest} />
-            ))}
-          </div>
+          </header>
         </div>
-
       </div>
 
-      {/* Food Detail Modal (Screen 1 in image) */}
+      <div className="container">
+        {(locationStatus === 'denied' || locationStatus === 'unavailable') && !coordinates && (
+          <div className="zadmin-site-banner zadmin-site-banner--warn" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+            <span>{locationError || 'Location access unavailable. Enable GPS or select your area manually for accurate nearby stalls.'}</span>
+            <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+              <button
+                type="button"
+                className="qb-btn qb-btn--sm qb-btn--outline"
+                onClick={detectGpsLocation}
+              >
+                Retry GPS
+              </button>
+              <button
+                type="button"
+                className="qb-btn qb-btn--sm qb-btn--primary"
+                onClick={() => setIsLocationModalOpen(true)}
+              >
+                Select Area
+              </button>
+            </div>
+          </div>
+        )}
+
+        {siteConfig?.maintenanceMode && (
+          <div className="zadmin-site-banner zadmin-site-banner--warn">
+            {siteConfig.maintenanceMessage || 'TheQuickBites is currently under maintenance.'}
+          </div>
+        )}
+
+        {!siteConfig?.maintenanceMode && siteConfig?.announcementBanner && (
+          <div className="zadmin-site-banner">
+            {siteConfig.announcementBanner}
+          </div>
+        )}
+
+        {activeOrder && (
+          <div
+            className="home-live-order"
+            onClick={() => navigate(`/orders/${activeOrder._id}`)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') navigate(`/orders/${activeOrder._id}`);
+            }}
+          >
+            <div className="home-live-order__left">
+              <span className="home-live-order__dot" />
+              <div>
+                <div className="home-live-order__title">
+                  Order #{activeOrder.orderNumber} • {activeOrder.orderStatus.replace(/_/g, ' ')}
+                </div>
+                <div className="home-live-order__sub">
+                  {activeOrder.restaurantId?.name || 'Kitchen'} • ₹{Math.round(activeOrder.totalAmount)}
+                </div>
+              </div>
+            </div>
+            <span className="home-live-order__cta">
+              <span>Track</span>
+              <ChevronRight size={14} />
+            </span>
+          </div>
+        )}
+
+        {/* Editorial Food Spotlight Hero from Backend Coupons & Restaurants */}
+        {siteConfig?.showHeroSpotlight !== false && activeHero && (
+          <section className="home-hero-wrap">
+            <div
+              className="home-hero-card"
+              onTouchStart={handleHeroSwipeStart}
+              onTouchEnd={handleHeroSwipeEnd}
+            >
+              {heroSlides.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    className="home-hero-arrow home-hero-arrow--prev"
+                    onClick={() =>
+                      setHeroIndex((prev) => (prev - 1 + heroSlides.length) % heroSlides.length)
+                    }
+                    aria-label="Previous offer"
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="home-hero-arrow home-hero-arrow--next"
+                    onClick={() => setHeroIndex((prev) => (prev + 1) % heroSlides.length)}
+                    aria-label="Next offer"
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                </>
+              )}
+
+              <div className="home-hero-scrim" />
+              <div key={`content-${activeHero.id}`} className="home-hero-content home-hero-animate">
+                <span className="home-hero-tag">{activeHero.badge}</span>
+                <h1 className="home-hero-title">{activeHero.title}</h1>
+                <p className="home-hero-sub">{activeHero.subtitle}</p>
+                <div className="home-hero-actions">
+                  <button
+                    type="button"
+                    className="home-hero-cta"
+                    onClick={() => navigate(`/restaurant/${activeHero.restaurantId}`)}
+                  >
+                    <span>Order now</span>
+                    <ChevronRight size={15} />
+                  </button>
+                  {activeHero.dish && (
+                    <button
+                      type="button"
+                      className="home-hero-code"
+                      onClick={() => handleOpenDishDetail(activeHero.dish)}
+                    >
+                      View dish
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <img
+                key={`img-${activeHero.id}`}
+                className="home-hero-bg home-hero-bg-animate"
+                src={activeHero.image}
+                alt={activeHero.title}
+              />
+
+              {heroSlides.length > 1 && (
+                <div className="home-hero-dots">
+                  {heroSlides.map((banner, idx) => (
+                    <button
+                      key={banner.id}
+                      type="button"
+                      className={`home-hero-dot ${idx === heroIndex ? 'home-hero-dot--active' : ''}`}
+                      onClick={() => setHeroIndex(idx)}
+                      aria-label={`Slide ${idx + 1}`}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* Categories from Backend */}
+        <section className="home-section">
+          <div className="home-section__header">
+            <div>
+              <span className="home-moment-kicker">{getMealMomentLabel()}</span>
+              <h2 className="home-section__title">What are you craving?</h2>
+            </div>
+            {selectedCategory && (
+              <button
+                type="button"
+                className="home-clear-btn"
+                onClick={() => setSelectedCategory(null)}
+              >
+                Clear
+              </button>
+            )}
+          </div>
+
+          <div className="category-scroll-container">
+            {loading && categories.length === 0
+              ? Array.from({ length: 6 }).map((_, i) => (
+                  <Skeleton key={i} width="68px" height="68px" borderRadius="50%" />
+                ))
+              : categories.map((cat) => {
+                  const isActive = selectedCategory === cat.name;
+                  return (
+                    <button
+                      key={cat._id || cat.name}
+                      type="button"
+                      className={`home-category-btn ${isActive ? 'home-category-btn--active' : ''}`}
+                      onClick={() => handleCategoryClick(cat.name)}
+                    >
+                      <div className="home-category-thumb">
+                        <img
+                          className="home-category-img"
+                          src={cat.image}
+                          alt={cat.name}
+                          onError={(e) => {
+                            e.currentTarget.src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80';
+                          }}
+                        />
+                      </div>
+                      <span className="home-category-label">{cat.name}</span>
+                    </button>
+                  );
+                })}
+          </div>
+        </section>
+
+        {/* Deals from Backend */}
+        {offers.length > 0 && (
+          <section className="home-section home-reveal">
+            <div className="home-section__header">
+              <h2 className="home-section__title">Deals for you</h2>
+            </div>
+            <div className="home-offers-row home-stagger-grid">
+              {offers.map((offer) => (
+                <button
+                  key={offer.code}
+                  type="button"
+                  className="home-offer-card"
+                  onClick={() => handleCopyOffer(offer.code)}
+                >
+                  <div className="home-offer-card__left">
+                    <span className="home-offer-card__code">
+                      <Tag size={11} />
+                      <span>{offer.code}</span>
+                    </span>
+                    <div className="home-offer-card__title">{offer.title}</div>
+                    <div className="home-offer-card__sub">{offer.subtitle}</div>
+                  </div>
+                  <span className="home-offer-card__action">
+                    {copiedCode === offer.code ? 'Copied' : 'Copy'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Filter & Sort Bar */}
+        <div className="home-filter-bar">
+          <button
+            type="button"
+            className={`home-filter-chip ${fastDeliveryOnly ? 'home-filter-chip--active' : ''}`}
+            onClick={() => setFastDeliveryOnly(!fastDeliveryOnly)}
+          >
+            <Clock size={12} />
+            <span>Under 10 min</span>
+          </button>
+
+          <button
+            type="button"
+            className={`home-filter-chip ${topRatedOnly ? 'home-filter-chip--active' : ''}`}
+            onClick={() => setTopRatedOnly(!topRatedOnly)}
+          >
+            <Star size={12} />
+            <span>4.8+ Rated</span>
+          </button>
+
+          <button
+            type="button"
+            className={`home-filter-chip ${under200Only ? 'home-filter-chip--active' : ''}`}
+            onClick={() => setUnder200Only(!under200Only)}
+          >
+            <span>Under ₹200</span>
+          </button>
+
+          <select
+            className="home-sort-select"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            aria-label="Sort vendors and dishes"
+          >
+            <option value="recommended">Recommended</option>
+            <option value="fastest">Fastest delivery</option>
+            <option value="rating">Highest rated</option>
+            <option value="priceAsc">Dish price: Low to High</option>
+          </select>
+
+          {hasActiveFilters && (
+            <button type="button" className="home-clear-btn" onClick={clearAllFilters}>
+              Reset
+            </button>
+          )}
+        </div>
+
+        {/* Order Again (1-Tap Reorder from Past Delivered Orders) */}
+        {isAuthenticated && !hideOrderAgain && pastOrders.length > 0 && (
+          <section className="home-section home-section--band home-reveal">
+            <div className="home-section__header">
+              <h2 className="home-section__title">Order Again</h2>
+              <div className="home-section__actions">
+                <button
+                  type="button"
+                  className="home-clear-btn"
+                  onClick={() => navigate('/orders')}
+                >
+                  All orders
+                </button>
+                <button
+                  type="button"
+                  className="home-clear-btn"
+                  onClick={handleHideOrderAgain}
+                  aria-label="Hide Order Again"
+                >
+                  Hide
+                </button>
+              </div>
+            </div>
+            <div className="home-reorder-row home-stagger-grid">
+              {pastOrders.map((order) => (
+                <div key={order._id} className="home-reorder-card">
+                  <div className="home-reorder-card__top">
+                    <span className="home-reorder-card__rest">
+                      {order.restaurantId?.name || 'QuickBite Kitchen'}
+                    </span>
+                    <span className="home-reorder-card__price">
+                      ₹{Math.round(order.totalAmount)}
+                    </span>
+                  </div>
+                  <p className="home-reorder-card__items">
+                    {order.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
+                  </p>
+                  <div className="home-reorder-card__bottom">
+                    <span className="home-reorder-card__date">
+                      #{order.orderNumber}
+                    </span>
+                    <button
+                      type="button"
+                      className="home-reorder-card__btn"
+                      onClick={() => handleReorderOrder(order)}
+                    >
+                      <RotateCcw size={13} />
+                      <span>Reorder</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Recently Viewed Dishes */}
+        {recentDishes.length > 0 && (
+          <section className="home-section home-reveal">
+            <div className="home-section__header">
+              <h2 className="home-section__title">Recently Viewed</h2>
+              <button
+                type="button"
+                className="home-clear-btn"
+                onClick={handleClearRecentDishes}
+                aria-label="Clear Recently Viewed"
+              >
+                Clear
+              </button>
+            </div>
+            <div className="home-recent-row home-stagger-grid">
+              {recentDishes.map((dish) => {
+                const dishPrice = dish.discountPrice || dish.price;
+                return (
+                  <button
+                    key={dish._id}
+                    type="button"
+                    className="home-recent-card"
+                    onClick={() => handleOpenDishDetail(dish)}
+                  >
+                    <img
+                      className="home-recent-card__img"
+                      src={dish.image}
+                      alt={dish.name}
+                      onError={(e) => {
+                        e.currentTarget.src =
+                          'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80';
+                      }}
+                    />
+                    <div className="home-recent-card__body">
+                      <div className="home-recent-card__name">{dish.name}</div>
+                      <div className="home-recent-card__price">₹{Math.round(dishPrice)}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Curated Dishes from Backend */}
+        <section className="home-section home-reveal">
+          <div className="home-section__header">
+            <h2 className="home-section__title">
+              {selectedCategory ? `${selectedCategory} Dishes` : 'Curated Dishes'}
+            </h2>
+            <button
+              type="button"
+              className="home-clear-btn"
+              onClick={() => navigate('/search')}
+            >
+              See all
+            </button>
+          </div>
+
+          <div className="home-dish-tabs">
+            {DISH_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                className={`home-dish-tab ${dishTab === tab.id ? 'home-dish-tab--active' : ''}`}
+                onClick={() => setDishTab(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {loading && dishes.length === 0 ? (
+            <div className="featured-food-grid">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} height="220px" borderRadius="16px" />
+              ))}
+            </div>
+          ) : filteredDishes.length > 0 ? (
+            <div key={`${dishTab}-${selectedCategory || 'all'}`} className="featured-food-grid home-stagger-grid">
+              {filteredDishes.map((dish) => (
+                <FoodCard
+                  key={dish._id}
+                  item={dish}
+                  restaurant={
+                    dish.restaurantObj ||
+                    restaurants.find((r) => r._id === dish.restaurantId)
+                  }
+                  onSelectDish={handleOpenDishDetail}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="home-empty">
+              <p className="home-empty__title">No dishes match this filter</p>
+              <p className="home-empty__text">Switch tabs or reset filters to see more dishes.</p>
+              <Button variant="outline" size="sm" onClick={clearAllFilters}>
+                Reset filters
+              </Button>
+            </div>
+          )}
+        </section>
+
+        {/* Vendor List from Backend */}
+        <section className="home-section home-section--band home-reveal">
+          <div className="home-section__header">
+            <h2 className="home-section__title">
+              {selectedCategory ? `${selectedCategory} Vendors` : 'Vendors Near You'}
+            </h2>
+            <span className="home-section__count">
+              {filteredRestaurants.length} {filteredRestaurants.length === 1 ? 'vendor' : 'vendors'}
+            </span>
+          </div>
+
+          {loading && restaurants.length === 0 ? (
+            <div className="restaurant-grid">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <Skeleton key={i} height="260px" borderRadius="16px" />
+              ))}
+            </div>
+          ) : filteredRestaurants.length > 0 ? (
+            <>
+              <div className="restaurant-grid home-stagger-grid">
+                {filteredRestaurants.map((rest) => (
+                  <RestaurantCard key={rest._id} restaurant={rest} />
+                ))}
+              </div>
+              <div className="home-explore-more">
+                <Button variant="outline" size="md" onClick={() => navigate('/restaurants')}>
+                  Explore all vendors
+                </Button>
+              </div>
+            </>
+          ) : (
+            <div className="home-empty">
+              <p className="home-empty__title">No vendors found</p>
+              <p className="home-empty__text">
+                Try clearing your filters or search query to see all nearby vendors.
+              </p>
+              <Button variant="outline" size="sm" onClick={clearAllFilters}>
+                Show All Vendors
+              </Button>
+            </div>
+          )}
+        </section>
+
+        {/* QuickBite Promise Strip */}
+        <section className="home-section home-reveal">
+          <div className="home-trust-grid home-stagger-grid">
+            <div className="home-trust-card">
+              <span className="home-trust-icon">
+                <Clock size={18} />
+              </span>
+              <div>
+                <div className="home-trust-title">Fast delivery</div>
+                <div className="home-trust-sub">10 min average arrival</div>
+              </div>
+            </div>
+
+            <div className="home-trust-card">
+              <span className="home-trust-icon">
+                <ShieldCheck size={18} />
+              </span>
+              <div>
+                <div className="home-trust-title">Verified kitchens</div>
+                <div className="home-trust-sub">Hygiene checked daily</div>
+              </div>
+            </div>
+
+            <div className="home-trust-card">
+              <span className="home-trust-icon">
+                <UtensilsCrossed size={18} />
+              </span>
+              <div>
+                <div className="home-trust-title">Freshly cooked</div>
+                <div className="home-trust-sub">Prepared to order</div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {/* Live Sticky View Cart Bar with Free Delivery Progress */}
+      {itemCount > 0 && !cartBarDismissed && (() => {
+        const freeThreshold = 199;
+        const remaining = Math.max(0, Math.round(freeThreshold - subtotal));
+        const progressPct = Math.min(100, Math.round((subtotal / freeThreshold) * 100));
+        return (
+          <div
+            className="home-cart-bar home-cart-bar--with-progress"
+            onClick={() => setIsCartOpen(true)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') setIsCartOpen(true);
+            }}
+          >
+            <div className="home-cart-bar__top">
+              <div className="home-cart-bar__info">
+                <span className="home-cart-bar__count">
+                  {remaining > 0
+                    ? `Add ₹${remaining} more for FREE delivery`
+                    : `FREE delivery unlocked • ${itemCount} ${itemCount === 1 ? 'item' : 'items'}`}
+                </span>
+                <span className="home-cart-bar__total">
+                  {itemCount} {itemCount === 1 ? 'item' : 'items'} | ₹{Math.round(subtotal)}
+                </span>
+              </div>
+              <div className="home-cart-bar__actions">
+                <span className="home-cart-bar__cta">
+                  <ShoppingBag size={16} />
+                  <span>View Cart</span>
+                  <ChevronRight size={16} />
+                </span>
+                <button
+                  type="button"
+                  className="home-cart-bar__dismiss"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCartBarDismissed(true);
+                  }}
+                  aria-label="Hide cart bar"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+            <div className="home-cart-bar__track">
+              <div className="home-cart-bar__fill" style={{ width: `${progressPct}%` }} />
+            </div>
+          </div>
+        );
+      })()}
+
       <FoodDetailModal
         isOpen={!!detailDish}
         onClose={() => setDetailDish(null)}
         dish={detailDish}
-        restaurant={restaurants.find((r) => r._id === detailDish?.restaurantId)}
+        restaurant={
+          detailDish?.restaurantObj ||
+          restaurants.find((r) => r._id === detailDish?.restaurantId)
+        }
       />
-
-      {/* Location Modal */}
       <LocationModal />
-
-      {/* Floating Pill Bottom Navigation Dock */}
       <BottomNav />
     </div>
   );

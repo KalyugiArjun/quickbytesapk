@@ -5,6 +5,11 @@ import morgan from 'morgan';
 import path from 'path';
 import connectDB from './config/db.js';
 import errorHandler from './middleware/errorHandler.js';
+import {
+  securityHeaders,
+  sanitizeInput,
+  apiRateLimiter
+} from './middleware/security.js';
 
 // Load routes
 import authRoutes from './routes/authRoutes.js';
@@ -17,6 +22,7 @@ import couponRoutes from './routes/couponRoutes.js';
 import analyticsRoutes from './routes/analyticsRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
+import adminRoutes from './routes/adminRoutes.js';
 
 dotenv.config();
 
@@ -29,31 +35,60 @@ if (!process.env.JWT_SECRET || !process.env.JWT_SECRET.trim()) {
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Body parser
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
 
-// Enable dynamic CORS for Vercel, localhost, Capacitor and previews
+// Security headers & body parser
+app.use(securityHeaders);
+app.use(express.json({ limit: '5mb' }));
+app.use(express.urlencoded({ extended: true, limit: '5mb' }));
+app.use(sanitizeInput);
+
+// Enable strict CORS for configured origins, localhost, and Capacitor
+const extraOrigins = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+const isAllowedOrigin = (origin) => {
+  if (!origin) return true; // Mobile apps / non-browser clients
+  if (process.env.CLIENT_URL && origin === process.env.CLIENT_URL) return true;
+  if (extraOrigins.includes(origin)) return true;
+  if (origin === 'capacitor://localhost' || origin === 'http://localhost' || origin === 'https://localhost') {
+    return true;
+  }
+
+  try {
+    const parsed = new URL(origin);
+    const host = parsed.hostname;
+    if (host === 'localhost' || host === '127.0.0.1') return true;
+    if (process.env.NODE_ENV !== 'production') {
+      if (host.startsWith('192.168.') || host.startsWith('10.') || host.endsWith('.vercel.app')) {
+        return true;
+      }
+    }
+  } catch {
+    return false;
+  }
+
+  return false;
+};
+
 app.use(cors({
   origin: (origin, callback) => {
-    // allow requests with no origin (e.g. mobile apps, curl, Postman)
-    if (!origin) return callback(null, true);
-    // allow Vercel domains, localhost, private LAN, or configured CLIENT_URL
-    if (
-      origin.includes('vercel.app') ||
-      origin.includes('localhost') ||
-      origin.includes('127.0.0.1') ||
-      origin.includes('192.168.') ||
-      origin === process.env.CLIENT_URL
-    ) {
+    if (isAllowedOrigin(origin)) {
       return callback(null, true);
     }
-    return callback(null, true);
+    const corsError = new Error('CORS policy: Origin not allowed');
+    corsError.statusCode = 403;
+    return callback(corsError);
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
 }));
+
+app.use('/api', apiRateLimiter);
 
 // Logger in dev
 if (process.env.NODE_ENV === 'development') {
@@ -96,6 +131,7 @@ app.use('/api/coupons', couponRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/upload', uploadRoutes);
+app.use('/api/admin', adminRoutes);
 
 // Centralized error handler
 app.use(errorHandler);
