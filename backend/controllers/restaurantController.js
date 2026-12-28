@@ -1,6 +1,10 @@
 import Restaurant from '../models/Restaurant.js';
 import MenuItem from '../models/MenuItem.js';
 import Order from '../models/Order.js';
+import Coupon from '../models/Coupon.js';
+import Review from '../models/Review.js';
+import User from '../models/User.js';
+import Notification from '../models/Notification.js';
 import LedgerEntry from '../models/LedgerEntry.js';
 import {
   isValidCoordinates,
@@ -428,12 +432,29 @@ export const deleteRestaurantAdmin = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Vendor not found' });
     }
 
-    await MenuItem.deleteMany({ restaurantId: restaurant._id });
-    await Restaurant.findByIdAndDelete(restaurant._id);
+    const ownerId = restaurant.ownerId;
+    await Promise.all([
+      MenuItem.deleteMany({ restaurantId: restaurant._id }),
+      Coupon.deleteMany({ restaurantId: restaurant._id }),
+      Review.deleteMany({ restaurantId: restaurant._id }),
+      Restaurant.findByIdAndDelete(restaurant._id)
+    ]);
+
+    // Also remove the vendor user account if they don't own any other stall (and aren't admin)
+    if (ownerId) {
+      const remainingStalls = await Restaurant.countDocuments({ ownerId });
+      if (remainingStalls === 0) {
+        const ownerUser = await User.findById(ownerId);
+        if (ownerUser && ownerUser.role === 'vendor') {
+          await Notification.deleteMany({ userId: ownerId });
+          await User.findByIdAndDelete(ownerId);
+        }
+      }
+    }
 
     res.status(200).json({
       success: true,
-      message: `Vendor "${restaurant.name}" and its dishes removed.`
+      message: `Vendor "${restaurant.name}", dishes, and account removed.`
     });
   } catch (err) {
     next(err);

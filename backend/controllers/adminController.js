@@ -4,6 +4,9 @@ import SiteConfig from '../models/SiteConfig.js';
 import Feedback from '../models/Feedback.js';
 import Notification from '../models/Notification.js';
 import Restaurant from '../models/Restaurant.js';
+import MenuItem from '../models/MenuItem.js';
+import Coupon from '../models/Coupon.js';
+import Review from '../models/Review.js';
 import LedgerEntry from '../models/LedgerEntry.js';
 import { sendEmail } from '../utils/emailService.js';
 
@@ -96,8 +99,25 @@ export const deleteUserAdmin = async (req, res, next) => {
     if (user.role === 'admin') {
       return res.status(400).json({ success: false, message: 'Cannot delete admin user' });
     }
+    // Cascade delete any vendor stalls, dishes, coupons, reviews & notifications belonging to this user
+    const ownedRestaurants = await Restaurant.find({ ownerId: user._id }).select('_id').lean();
+    if (ownedRestaurants.length > 0) {
+      const restIds = ownedRestaurants.map((r) => r._id);
+      await Promise.all([
+        MenuItem.deleteMany({ restaurantId: { $in: restIds } }),
+        Coupon.deleteMany({ restaurantId: { $in: restIds } }),
+        Review.deleteMany({ restaurantId: { $in: restIds } }),
+        Restaurant.deleteMany({ _id: { $in: restIds } })
+      ]);
+    }
+    await Notification.deleteMany({ userId: user._id });
     await User.findByIdAndDelete(req.params.id);
-    res.status(200).json({ success: true, message: 'User removed from platform' });
+    res.status(200).json({
+      success: true,
+      message: ownedRestaurants.length > 0
+        ? 'Vendor account, stall, and dishes removed from platform'
+        : 'User removed from platform'
+    });
   } catch (err) {
     next(err);
   }

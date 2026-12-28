@@ -303,10 +303,6 @@ const RestaurantDetailPage = () => {
               </span>
             </div>
             <div className="vendor-detail__stat">
-              <Bike size={14} />
-              <span>₹0 {t('extraCharges')}</span>
-            </div>
-            <div className="vendor-detail__stat">
               <span>Min ₹{restaurant.minOrderValue ?? 49}</span>
             </div>
           </div>
