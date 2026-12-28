@@ -228,7 +228,7 @@ const VendorDashboard = () => {
               />
               <div className="zvendor-hero-titles">
                 <span className="zvendor-kicker">
-                  <Sparkles size={11} /> LIVE STALL CONTROL
+                  <Sparkles size={11} /> {t('liveStallControl')}
                 </span>
                 <h2>{restaurant?.name || 'Your Street Food Stall'}</h2>
                 <p>
@@ -247,7 +247,7 @@ const VendorDashboard = () => {
               }`}
             >
               <Power size={14} />
-              <span>{restaurant?.isOpen ? 'OPEN' : 'CLOSED'}</span>
+              <span>{restaurant?.isOpen ? t('open') : t('closed')}</span>
             </button>
           </div>
 
@@ -260,7 +260,7 @@ const VendorDashboard = () => {
               className={`zvendor-chip-toggle ${restaurant?.isPureVeg ? 'zvendor-chip-toggle--on' : ''}`}
             >
               <Leaf size={13} />
-              <span>Veg: {restaurant?.isPureVeg ? 'ON' : 'OFF'}</span>
+              <span>{t('veg')}: {restaurant?.isPureVeg ? t('on') : t('off')}</span>
             </button>
 
             <button
@@ -270,7 +270,7 @@ const VendorDashboard = () => {
               className={`zvendor-chip-toggle ${restaurant?.isFeatured ? 'zvendor-chip-toggle--on' : ''}`}
             >
               <Sparkles size={13} />
-              <span>Featured: {restaurant?.isFeatured ? 'ON' : 'OFF'}</span>
+              <span>{t('featured')}: {restaurant?.isFeatured ? t('on') : t('off')}</span>
             </button>
 
             <button
@@ -281,12 +281,12 @@ const VendorDashboard = () => {
               }}
               className="zvendor-chip-toggle zvendor-chip-toggle--on"
             >
-              <span>Test Ring</span>
+              <span>{t('testRing')}</span>
             </button>
 
             <Link to="/vendor/settings" className="zvendor-edit-banner-btn">
               <Edit3 size={13} />
-              <span>Edit Stall</span>
+              <span>{t('editStall')}</span>
             </Link>
           </div>
         </section>
@@ -297,16 +297,16 @@ const VendorDashboard = () => {
             <span className="zvendor-tool-icon zvendor-kpi-icon--orange">
               <ClipboardList size={18} />
             </span>
-            <strong>Orders</strong>
-            <small>{activeOrders.length} active</small>
+            <strong>{t('orders')}</strong>
+            <small>{activeOrders.length} {t('active')}</small>
           </Link>
 
           <Link to="/vendor/menu" className="zvendor-tool-tile">
             <span className="zvendor-tool-icon zvendor-kpi-icon--green">
               <UtensilsCrossed size={18} />
             </span>
-            <strong>Menu</strong>
-            <small>{stats.totalMenuItems ?? 0} dishes</small>
+            <strong>{t('menu')}</strong>
+            <small>{stats.totalMenuItems ?? 0} {t('dishes')}</small>
           </Link>
 
           <button
@@ -317,15 +317,15 @@ const VendorDashboard = () => {
             <span className="zvendor-tool-icon zvendor-kpi-icon--orange">
               <Tag size={18} />
             </span>
-            <strong>Offers</strong>
-            <small>{coupons.length} codes</small>
+            <strong>{t('offers')}</strong>
+            <small>{coupons.length} {t('codes')}</small>
           </button>
 
           <Link to="/vendor/earnings" className="zvendor-tool-tile">
             <span className="zvendor-tool-icon zvendor-kpi-icon--green">
               <Wallet size={18} />
             </span>
-            <strong>Earnings</strong>
+            <strong>{t('earnings')}</strong>
             <small>{formatCur(stats.availableBalance || 0)}</small>
           </Link>
 
@@ -333,7 +333,7 @@ const VendorDashboard = () => {
             <span className="zvendor-tool-icon zvendor-kpi-icon--orange">
               <Star size={18} />
             </span>
-            <strong>Reviews</strong>
+            <strong>{t('reviews')}</strong>
             <small>{restaurant?.rating || 4.8} ★</small>
           </Link>
 
@@ -341,8 +341,8 @@ const VendorDashboard = () => {
             <span className="zvendor-tool-icon zvendor-kpi-icon--green">
               <Store size={18} />
             </span>
-            <strong>Stall Setup</strong>
-            <small>Photo &amp; Price</small>
+            <strong>{t('stallSetup')}</strong>
+            <small>{t('photoAndPrice')}</small>
           </Link>
         </section>
 
@@ -353,10 +353,10 @@ const VendorDashboard = () => {
               <span className="zvendor-kpi-icon zvendor-kpi-icon--green">
                 <IndianRupee size={17} />
               </span>
-              <span className="zvendor-kpi-label">Net Revenue</span>
+              <span className="zvendor-kpi-label">{t('netRevenue')}</span>
             </div>
             <strong className="zvendor-kpi-value">{formatCur(stats.netEarnings ?? stats.totalRevenue ?? 0)}</strong>
-            <small>Gross: {formatCur(stats.totalRevenue || 0)}</small>
+            <small>{t('gross')}: {formatCur(stats.totalRevenue || 0)}</small>
           </div>
 
           <div className="zvendor-kpi-card">
@@ -364,10 +364,10 @@ const VendorDashboard = () => {
               <span className="zvendor-kpi-icon zvendor-kpi-icon--orange">
                 <ShoppingBag size={17} />
               </span>
-              <span className="zvendor-kpi-label">Total Orders</span>
+              <span className="zvendor-kpi-label">{t('totalOrders')}</span>
             </div>
             <strong className="zvendor-kpi-value">{stats.totalOrders ?? orders.length}</strong>
-            <small>{stats.completedOrdersCount ?? 0} delivered</small>
+            <small>{stats.completedOrdersCount ?? 0} {t('delivered')}</small>
           </div>
         </section>
 
@@ -375,11 +375,11 @@ const VendorDashboard = () => {
         <section className="zvendor-section-card">
           <div className="zvendor-section-head">
             <div>
-              <h3>HomePage Live Preview</h3>
-              <p>Aapka stall HomePage par customers ko bilkul aisa dikhega</p>
+              <h3>{t('livePreview')}</h3>
+              <p>{t('previewSub')}</p>
             </div>
             <Link to="/vendor/settings" className="zvendor-pill-link">
-              Customize <ChevronRight size={14} />
+              {t('customize')} <ChevronRight size={14} />
             </Link>
           </div>
 
@@ -393,16 +393,16 @@ const VendorDashboard = () => {
           <div className="zvendor-section-head">
             <div className="zvendor-head-title">
               <Clock size={18} color="#FF8A00" />
-              <h3>Live Kitchen Tickets ({activeOrders.length})</h3>
+              <h3>{t('liveKitchenTickets')} ({activeOrders.length})</h3>
             </div>
             <Link to="/vendor/orders" className="zvendor-pill-link">
-              All Orders <ChevronRight size={14} />
+              {t('allOrders')} <ChevronRight size={14} />
             </Link>
           </div>
 
           {activeOrders.length === 0 ? (
             <div className="zvendor-empty-inline">
-              Abhi koi active order pending nahi hai. Naye orders aate hi yahan turant dikhenge!
+              {t('noActiveTickets')}
             </div>
           ) : (
             <div className="zvendor-tickets-list">
@@ -435,14 +435,14 @@ const VendorDashboard = () => {
                           size="sm"
                           onClick={() => handleRejectOrder && handleRejectOrder(order)}
                         >
-                          Reject
+                          {t('reject')}
                         </Button>
                         <Button
                           variant="primary"
                           size="sm"
                           onClick={() => handleAcceptAndPrepare && handleAcceptAndPrepare(order)}
                         >
-                          Accept
+                          {t('accept')}
                         </Button>
                       </div>
                     )}
@@ -452,7 +452,7 @@ const VendorDashboard = () => {
                         size="sm"
                         onClick={() => handleQuickStatusUpdate(order._id, 'preparing')}
                       >
-                        Start Prep
+                        {t('startPrep')}
                       </Button>
                     )}
                     {order.orderStatus === 'preparing' && (
@@ -461,7 +461,7 @@ const VendorDashboard = () => {
                         size="sm"
                         onClick={() => handleQuickStatusUpdate(order._id, 'out_for_delivery')}
                       >
-                        Dispatch
+                        {t('dispatch')}
                       </Button>
                     )}
                     {order.orderStatus === 'out_for_delivery' && (
@@ -470,7 +470,7 @@ const VendorDashboard = () => {
                         size="sm"
                         onClick={() => handleQuickStatusUpdate(order._id, 'delivered')}
                       >
-                        Delivered
+                        {t('statusDelivered')}
                       </Button>
                     )}
                   </div>
@@ -485,7 +485,7 @@ const VendorDashboard = () => {
           <section className="zvendor-section-card">
             <div className="zvendor-head-title">
               <TrendingUp size={18} color="#123524" />
-              <h3>Last 7 Days Sales</h3>
+              <h3>{t('last7DaysSales')}</h3>
             </div>
             <div className="zvendor-bars-row">
               {dailyRev.map((d, i) => {
@@ -506,11 +506,11 @@ const VendorDashboard = () => {
           <section className="zvendor-section-card">
             <div className="zvendor-head-title">
               <UtensilsCrossed size={18} color="#FF8A00" />
-              <h3>Top Selling Dishes</h3>
+              <h3>{t('topSellingDishes')}</h3>
             </div>
             {!analytics?.popularDishes?.length ? (
               <div className="zvendor-empty-inline">
-                Orders aane par aapki best-selling dishes yahan auto-rank hongi.
+                {t('noTopDishes')}
               </div>
             ) : (
               <div className="zvendor-top-dishes">
@@ -518,7 +518,7 @@ const VendorDashboard = () => {
                   <div key={idx} className="zvendor-top-dish-row">
                     <div>
                       <strong>{dish.name}</strong>
-                      <span>{dish.count} plates sold</span>
+                      <span>{dish.count} {t('platesSold')}</span>
                     </div>
                     <strong>{formatCur(dish.revenue)}</strong>
                   </div>
@@ -533,16 +533,16 @@ const VendorDashboard = () => {
       <Modal
         isOpen={isCouponModalOpen}
         onClose={() => setIsCouponModalOpen(false)}
-        title="Stall Promo Codes"
+        title={t('stallPromoCodes')}
       >
         <div className="zprof-modal-form">
           <form onSubmit={handleCreateCoupon} className="zvendor-modal-box">
             <strong className="zvendor-modal-heading">
-              <Plus size={14} /> Create New Stall Offer Code
+              <Plus size={14} /> {t('createNewOffer')}
             </strong>
 
             <div className="qb-field">
-              <label className="qb-field__label">Coupon Code *</label>
+              <label className="qb-field__label">{t('couponCode')} *</label>
               <input
                 type="text"
                 required
@@ -555,19 +555,19 @@ const VendorDashboard = () => {
 
             <div className="zpartner-row-2">
               <div className="qb-field">
-                <label className="qb-field__label">Discount Type</label>
+                <label className="qb-field__label">{t('discountType')}</label>
                 <select
                   value={cType}
                   onChange={(e) => setCType(e.target.value)}
                   className="qb-field__input qb-field__input--plain"
                 >
-                  <option value="flat">Flat ₹ OFF</option>
-                  <option value="percentage">% Percentage OFF</option>
+                  <option value="flat">{t('flatOff')}</option>
+                  <option value="percentage">{t('percentOff')}</option>
                 </select>
               </div>
               <div className="qb-field">
                 <label className="qb-field__label">
-                  {cType === 'flat' ? 'Amount (₹) *' : 'Percent (%) *'}
+                  {cType === 'flat' ? `${t('amountRupee')} *` : 'Percent (%) *'}
                 </label>
                 <input
                   type="number"
@@ -581,7 +581,7 @@ const VendorDashboard = () => {
             </div>
 
             <div className="qb-field">
-              <label className="qb-field__label">Min Order Value (₹)</label>
+              <label className="qb-field__label">{t('minOrderValue')}</label>
               <input
                 type="number"
                 min={0}
@@ -592,12 +592,12 @@ const VendorDashboard = () => {
             </div>
 
             <Button type="submit" variant="primary" fullWidth loading={savingCoupon}>
-              Publish Promo Code Live
+              {t('publishPromoLive')}
             </Button>
           </form>
 
           {coupons.length === 0 ? (
-            <p className="zprof-modal-muted">No custom promo codes created for your stall yet.</p>
+            <p className="zprof-modal-muted">{t('noCustomPromos')}</p>
           ) : (
             <div className="zvendor-top-dishes">
               {coupons.map((c) => (
