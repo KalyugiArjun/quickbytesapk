@@ -95,7 +95,8 @@ const CartDrawer = () => {
         <div className="zprof-mobile-bar zcart-topbar">
           <button
             type="button"
-            className="zprof-back-btn"
+            className="zprof-back-btn zcart-close"
+            data-close-overlay="true"
             onClick={() => setIsCartOpen(false)}
             aria-label="Close cart"
           >

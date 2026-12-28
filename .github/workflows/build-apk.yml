@@ -58,6 +58,10 @@ jobs:
           if ! grep -q "enableOnBackInvokedCallback" "$MANIFEST"; then
             sed -i 's|<application|<application android:enableOnBackInvokedCallback="false"|' "$MANIFEST"
           fi
+          STYLES="android/app/src/main/res/values/styles.xml"
+          if [ -f "$STYLES" ] && ! grep -q "android:statusBarColor" "$STYLES"; then
+            sed -i 's|</style>|    <item name="android:statusBarColor">@android:color/transparent</item>\n        <item name="android:navigationBarColor">@android:color/transparent</item>\n        <item name="android:windowDrawsSystemBarBackgrounds">true</item>\n    </style>|' "$STYLES"
+          fi
 
       - name: Build Debug APK
         working-directory: frontend/android

@@ -29,6 +29,21 @@ export const CartProvider = ({ children }) => {
   const [pendingReplace, setPendingReplace] = useState(null);
   const { showToast } = useToast();
 
+  // Push a history entry when Cart Drawer opens so Android/Browser Back closes Cart cleanly (Swiggy/Zomato UX)
+  useEffect(() => {
+    if (!isCartOpen) return undefined;
+    const pushedState = { qbCartOverlay: true };
+    window.history.pushState(pushedState, '');
+
+    const onPopState = () => {
+      setIsCartOpen(false);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, [isCartOpen]);
+
   // Reload cart whenever the logged-in user changes so users never see another user's cart
   useEffect(() => {
     setItems(readScopedJson(cartKey, []));

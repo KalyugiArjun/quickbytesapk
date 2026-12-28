@@ -136,15 +136,22 @@ function App() {
     document.body.scrollTop = 0;
   }, [location.pathname, location.search]);
 
-  // Handle Android status bar (seamless full-screen edge-to-edge) & hardware Back button
+  // Handle Android status bar (TRUE transparent edge-to-edge overlay like Zomato)
   useEffect(() => {
     const statusBar = window.Capacitor?.Plugins?.StatusBar || window.Capacitor?.registerPlugin?.('StatusBar');
-    if (statusBar) {
-      statusBar.setOverlaysWebView?.({ overlay: true }).catch?.(() => {});
-      statusBar.setBackgroundColor?.({ color: '#FAF8F3' }).catch?.(() => {});
-      statusBar.setStyle?.({ style: 'LIGHT' }).catch?.(() => {});
-    }
-  }, []);
+    if (!statusBar) return;
+    const darkHeroRoute =
+      location.pathname === '/login' ||
+      location.pathname === '/register' ||
+      location.pathname === '/vendor/register' ||
+      location.pathname === '/splash' ||
+      location.pathname === '/onboarding' ||
+      showLaunchSplash;
+
+    statusBar.setOverlaysWebView?.({ overlay: true }).catch?.(() => {});
+    statusBar.setBackgroundColor?.({ color: '#00000000' }).catch?.(() => {});
+    statusBar.setStyle?.({ style: darkHeroRoute ? 'DARK' : 'LIGHT' }).catch?.(() => {});
+  }, [location.pathname, showLaunchSplash]);
 
   // Handle Android hardware / gesture Back button in Capacitor APK
   useEffect(() => {
