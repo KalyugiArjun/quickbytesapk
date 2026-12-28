@@ -297,6 +297,11 @@ const VendorOrderManagement = () => {
                   Note: &quot;{selectedOrder.orderNotes}&quot;
                 </p>
               )}
+              {selectedOrder.orderStatus === 'cancelled' && selectedOrder.cancellationReason && (
+                <p style={{ margin: '6px 0 0 0', fontSize: '12px', color: '#DC2626', fontWeight: 600 }}>
+                  Cancellation Reason: &quot;{selectedOrder.cancellationReason}&quot;
+                </p>
+              )}
             </div>
           </div>
         )}

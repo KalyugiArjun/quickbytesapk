@@ -4,6 +4,7 @@ import MenuItem from '../models/MenuItem.js';
 import User from '../models/User.js';
 import Notification from '../models/Notification.js';
 import Coupon from '../models/Coupon.js';
+import LedgerEntry from '../models/LedgerEntry.js';
 import { sendEmail } from '../utils/emailService.js';
 import jwt from 'jsonwebtoken';
 import { registerSseClient, pushOrderEventToUser } from '../utils/realtimeHub.js';
@@ -78,10 +79,10 @@ export const createOrder = async (req, res, next) => {
     if (!restaurant) {
       return res.status(404).json({ success: false, message: 'Restaurant not found' });
     }
-    if (!restaurant.isApproved || !restaurant.isOpen) {
+    if (!restaurant.isApproved || !restaurant.isOpen || restaurant.isAcceptingOrders === false) {
       return res.status(400).json({
         success: false,
-        message: `"${restaurant.name}" is currently closed and not accepting orders`
+        message: `"${restaurant.name}" is currently closed or paused and not accepting orders`
       });
     }
 
@@ -439,7 +440,7 @@ export const getOrderById = async (req, res, next) => {
 // @access  Private (Vendor, Admin)
 export const updateOrderStatus = async (req, res, next) => {
   try {
-    const { status, comment, driverInfo } = req.body;
+    const { status, comment, driverInfo, cancellationReason } = req.body;
     const order = await Order.findById(req.params.id);
 
     if (!order) {
@@ -493,6 +494,12 @@ export const updateOrderStatus = async (req, res, next) => {
       });
       order.paymentStatus = 'refunded';
     }
+    if (status === 'cancelled') {
+      order.cancellationReason =
+        (typeof cancellationReason === 'string' && cancellationReason.trim()) ||
+        (typeof comment === 'string' && comment.trim()) ||
+        (req.user.role === 'vendor' ? 'Rejected by stall' : 'Cancelled by admin');
+    }
     if (driverInfo) {
       order.driverInfo = driverInfo;
     }
@@ -500,10 +507,48 @@ export const updateOrderStatus = async (req, res, next) => {
     order.statusHistory.push({
       status,
       timestamp: new Date(),
-      comment: comment || `Status updated to ${status.replace('_', ' ')}`
+      comment: comment || order.cancellationReason || `Status updated to ${status.replace('_', ' ')}`
     });
 
     await order.save();
+
+    // Record immutable financial ledger entry when an order is delivered
+    if (status === 'delivered') {
+      try {
+        const restForLedger = await Restaurant.findById(order.restaurantId).select('commissionRate').lean();
+        const grossFoodAmount = Number(order.subtotal || order.totalAmount || 0);
+        const packagingCharges = Number(order.packagingCharges || 0);
+        const restaurantDiscount = Number(order.restaurantDiscount || 0);
+        const platformDiscount = Number(order.platformDiscount || 0);
+        const commissionRate = Number(restForLedger?.commissionRate ?? 10);
+        const taxableBase = Math.max(0, grossFoodAmount - restaurantDiscount);
+        const platformCommission = Number(((taxableBase * commissionRate) / 100).toFixed(2));
+        const commissionTax = 0; // Configurable GST on platform fee if applicable
+        const netAmount = Number(
+          (grossFoodAmount + packagingCharges - restaurantDiscount - platformCommission - commissionTax).toFixed(2)
+        );
+        await LedgerEntry.create({
+          restaurantId: order.restaurantId,
+          orderId: order._id,
+          orderNumber: order.orderNumber,
+          type: 'order_credit',
+          grossFoodAmount,
+          packagingCharges,
+          restaurantDiscount,
+          platformDiscount,
+          commissionRate,
+          platformCommission,
+          commissionTax,
+          refundDeduction: 0,
+          netAmount,
+          note: `Order #${order.orderNumber} delivered`
+        });
+      } catch (ledgerErr) {
+        if (ledgerErr?.code !== 11000) {
+          console.error('Ledger entry creation error:', ledgerErr.message);
+        }
+      }
+    }
 
     // Create customer notification
     const readableStatus = status.replace(/_/g, ' ').toUpperCase();

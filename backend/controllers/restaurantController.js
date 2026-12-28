@@ -1,6 +1,7 @@
 import Restaurant from '../models/Restaurant.js';
 import MenuItem from '../models/MenuItem.js';
 import Order from '../models/Order.js';
+import LedgerEntry from '../models/LedgerEntry.js';
 import {
   isValidCoordinates,
   calculateHaversineKm,
@@ -167,7 +168,7 @@ export const updateRestaurant = async (req, res, next) => {
 
     const allowedUpdates = [
       'name', 'tagline', 'description', 'cuisineType', 'address', 'phone',
-      'email', 'bannerImage', 'logo', 'isOpen', 'deliveryFee', 'minOrderValue',
+      'email', 'bannerImage', 'logo', 'isOpen', 'isAcceptingOrders', 'deliveryFee', 'minOrderValue',
       'deliveryTimeMinutes', 'distanceKm', 'latitude', 'longitude', 'offerText',
       'isPureVeg', 'isFeatured', 'openingHours', 'announcement',
       'supportsSelfPickup', 'hygieneVerified', 'upiId'
@@ -246,17 +247,53 @@ export const requestVendorPayout = async (req, res, next) => {
         ? req.body.accountLabel.trim()
         : 'Linked UPI / Bank Account';
 
+    const rawPayoutKey = req.body?.idempotencyKey || req.headers?.['idempotency-key'];
+    const cleanPayoutKey =
+      typeof rawPayoutKey === 'string' && rawPayoutKey.trim()
+        ? rawPayoutKey.trim().slice(0, 128)
+        : undefined;
+
+    if (cleanPayoutKey) {
+      const existingPayout = (restaurant.payouts || []).find(
+        (p) => p.idempotencyKey && p.idempotencyKey === cleanPayoutKey
+      );
+      if (existingPayout) {
+        return res.status(200).json({
+          success: true,
+          idempotent: true,
+          message: 'Withdrawal request already submitted.',
+          payout: existingPayout
+        });
+      }
+    }
+
     const payoutEntry = {
       payoutId: `PAY-${Math.floor(1000 + Math.random() * 9000)}`,
       amount: Number(requestedAmount.toFixed(2)),
       accountLabel,
       status: 'Pending',
+      ...(cleanPayoutKey ? { idempotencyKey: cleanPayoutKey } : {}),
       createdAt: new Date()
     };
 
     restaurant.withdrawnAmount = Number((withdrawnAmount + payoutEntry.amount).toFixed(2));
     restaurant.payouts.unshift(payoutEntry);
     await restaurant.save();
+
+    // Immutable ledger debit entry for payout reconciliation
+    try {
+      await LedgerEntry.create({
+        restaurantId: restaurant._id,
+        payoutId: payoutEntry.payoutId,
+        type: 'payout_debit',
+        netAmount: -payoutEntry.amount,
+        note: `Withdrawal requested to ${accountLabel}`
+      });
+    } catch (ledgerErr) {
+      if (ledgerErr?.code !== 11000) {
+        console.error('Payout ledger entry error:', ledgerErr.message);
+      }
+    }
 
     res.status(200).json({
       success: true,

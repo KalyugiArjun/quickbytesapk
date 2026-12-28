@@ -101,7 +101,6 @@ const VendorDashboard = () => {
       const res = await api.put('/restaurants/vendor/me', { [field]: nextVal });
       if (res.data?.success) {
         setRestaurant(res.data.restaurant);
-        showToast(`${label} ${nextVal ? 'ON' : 'OFF'}`, nextVal ? 'success' : 'info');
       }
     } catch {
       // Revert optimistic update on failure

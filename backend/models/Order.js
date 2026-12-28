@@ -51,9 +51,26 @@ const orderSchema = new mongoose.Schema(
       type: Number,
       required: true
     },
+    deliveryType: {
+      type: String,
+      enum: ['delivery', 'pickup'],
+      default: 'delivery'
+    },
     deliveryFee: {
       type: Number,
-      default: 35
+      default: 0
+    },
+    packagingCharges: {
+      type: Number,
+      default: 0
+    },
+    restaurantDiscount: {
+      type: Number,
+      default: 0
+    },
+    platformDiscount: {
+      type: Number,
+      default: 0
     },
     tax: {
       type: Number,

@@ -72,9 +72,14 @@ const VendorEarnings = () => {
     }
     setRequesting(true);
     try {
+      const idempotencyKey =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `pay-${Date.now()}-${amt}`;
       const res = await api.post('/restaurants/vendor/payout', {
         amount: amt,
-        accountLabel
+        accountLabel,
+        idempotencyKey
       });
       if (res.data?.success) {
         showToast(res.data.message || 'Payout processed!', 'success');
@@ -189,7 +194,17 @@ const VendorEarnings = () => {
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           <strong>#{p.payoutId}</strong>
-                          <Badge variant="success">{p.status}</Badge>
+                          <Badge
+                            variant={
+                              p.status === 'Completed' || p.status === 'Settled'
+                                ? 'success'
+                                : p.status === 'Rejected'
+                                ? 'danger'
+                                : 'warning'
+                            }
+                          >
+                            {p.status}
+                          </Badge>
                         </div>
                         <span>
                           {new Date(p.createdAt).toLocaleDateString()} • {p.accountLabel}

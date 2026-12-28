@@ -82,9 +82,38 @@ const restaurantSchema = new mongoose.Schema(
       type: Boolean,
       default: true
     },
+    isAcceptingOrders: {
+      type: Boolean,
+      default: true
+    },
     isApproved: {
       type: Boolean,
       default: true
+    },
+    verificationStatus: {
+      type: String,
+      enum: ['pending', 'verified', 'rejected'],
+      default: 'verified'
+    },
+    verificationNotes: {
+      type: String,
+      default: ''
+    },
+    // Sensitive KYC fields — excluded by default so never exposed publicly
+    fssaiNumber: {
+      type: String,
+      default: '',
+      select: false
+    },
+    panNumber: {
+      type: String,
+      default: '',
+      select: false
+    },
+    bankAccountLast4: {
+      type: String,
+      default: '',
+      select: false
     },
     deliveryFee: {
       type: Number,
@@ -151,7 +180,12 @@ const restaurantSchema = new mongoose.Schema(
         payoutId: { type: String, required: true },
         amount: { type: Number, required: true },
         accountLabel: { type: String, default: 'UPI / Bank Account' },
-        status: { type: String, enum: ['Processing', 'Settled'], default: 'Settled' },
+        status: {
+          type: String,
+          enum: ['Pending', 'Processing', 'Completed', 'Rejected', 'Settled'],
+          default: 'Pending'
+        },
+        idempotencyKey: { type: String, default: undefined },
         createdAt: { type: Date, default: Date.now }
       }
     ]
