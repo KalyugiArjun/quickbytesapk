@@ -109,8 +109,19 @@ function App() {
   const { role } = useAuth();
   const { showToast } = useToast();
   const pathnameRef = useRef(location.pathname);
+  const routeHistoryRef = useRef([location.pathname + location.search]);
   const lastBackPressRef = useRef(0);
   pathnameRef.current = location.pathname;
+
+  // Maintain explicit in-app navigation stack so Android Back ALWAYS returns to exact previous page
+  useEffect(() => {
+    const full = location.pathname + location.search;
+    const stack = routeHistoryRef.current;
+    if (stack[stack.length - 1] !== full) {
+      stack.push(full);
+      if (stack.length > 40) stack.shift();
+    }
+  }, [location.pathname, location.search]);
   const isStaffRole = role === 'vendor' || role === 'admin';
   const isDashboardView = location.pathname.startsWith('/vendor') || location.pathname.startsWith('/admin');
   const isSplashOrOnboarding = location.pathname === '/splash' || location.pathname === '/onboarding';
@@ -160,28 +171,33 @@ function App() {
     let stopped = false;
     const rootPaths = new Set(['/', '/login', '/vendor/dashboard', '/admin/dashboard']);
 
-    const handleBack = (capApp, { canGoBack } = {}) => {
-      // 1. Close any open modal or cart drawer first
+    const handleBack = (capApp) => {
+      // 1. Close any open modal, plate sheet, or cart drawer first
       const openCloseBtn = document.querySelector(
-        '.qb-modal__close, .zcart-close, [data-close-overlay="true"]'
+        '[data-close-overlay="true"], .qb-modal__close, .zcart-close'
       );
       if (openCloseBtn) {
         openCloseBtn.click();
         return;
       }
 
-      // 2. Navigate back inside React Router when not on a root screen
-      const currentPath = pathnameRef.current;
-      if (!rootPaths.has(currentPath)) {
-        if (canGoBack || window.history.length > 1) {
-          navigate(-1);
-        } else {
-          navigate('/', { replace: true });
-        }
+      // 2. Pop explicit in-app route history stack and go straight to previous page
+      const stack = routeHistoryRef.current;
+      if (stack.length > 1) {
+        stack.pop(); // remove current page
+        const prevRoute = stack[stack.length - 1];
+        navigate(prevRoute, { replace: true });
         return;
       }
 
-      // 3. Double-tap Back within 2s on root screen to exit APK
+      // 3. Fallback: never exit from a non-root page
+      const currentPath = pathnameRef.current;
+      if (!rootPaths.has(currentPath)) {
+        navigate('/', { replace: true });
+        return;
+      }
+
+      // 4. Double-tap Back within 2s on root screen to exit APK
       const now = Date.now();
       if (now - lastBackPressRef.current < 2000) {
         capApp?.exitApp?.();
