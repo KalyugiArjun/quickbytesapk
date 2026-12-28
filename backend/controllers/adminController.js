@@ -3,6 +3,9 @@ import Order from '../models/Order.js';
 import SiteConfig from '../models/SiteConfig.js';
 import Feedback from '../models/Feedback.js';
 import Notification from '../models/Notification.js';
+import Restaurant from '../models/Restaurant.js';
+import LedgerEntry from '../models/LedgerEntry.js';
+import { sendEmail } from '../utils/emailService.js';
 
 // @desc    Admin: Get all platform users with order & spend summary
 // @route   GET /api/admin/users
@@ -219,6 +222,221 @@ export const broadcastNotificationAdmin = async (req, res, next) => {
       success: true,
       message: `Broadcast sent to ${users.length} accounts!`,
       sentCount: users.length
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Admin: Get all vendor payout requests across platform
+// @route   GET /api/admin/payouts
+// @access  Private (Admin)
+export const getAllPayoutsAdmin = async (req, res, next) => {
+  try {
+    const restaurants = await Restaurant.find({ 'payouts.0': { $exists: true } })
+      .populate('ownerId', 'name email phone')
+      .select('name ownerId upiId withdrawnAmount payouts commissionRate')
+      .lean();
+
+    const payouts = [];
+    for (const r of restaurants) {
+      for (const p of r.payouts || []) {
+        payouts.push({
+          _id: p._id,
+          payoutId: p.payoutId,
+          restaurantId: r._id,
+          restaurantName: r.name,
+          ownerName: r.ownerId?.name || 'Vendor',
+          ownerEmail: r.ownerId?.email || '',
+          amount: Number(p.amount || 0),
+          accountLabel: p.accountLabel || r.upiId || 'UPI / Bank',
+          status: p.status || 'Pending',
+          createdAt: p.createdAt
+        });
+      }
+    }
+    payouts.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    res.status(200).json({
+      success: true,
+      count: payouts.length,
+      payouts
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Admin: Update vendor payout status (Pending -> Processing -> Completed / Rejected)
+// @route   PATCH /api/admin/payouts/:restaurantId/:payoutId
+// @access  Private (Admin)
+export const updatePayoutStatusAdmin = async (req, res, next) => {
+  try {
+    const { restaurantId, payoutId } = req.params;
+    const { status } = req.body;
+    const allowed = ['Pending', 'Processing', 'Completed', 'Rejected'];
+    if (!allowed.includes(status)) {
+      return res.status(400).json({ success: false, message: 'Invalid payout status' });
+    }
+
+    const restaurant = await Restaurant.findById(restaurantId);
+    if (!restaurant) {
+      return res.status(404).json({ success: false, message: 'Vendor stall not found' });
+    }
+
+    const payout = (restaurant.payouts || []).find((p) => p.payoutId === payoutId);
+    if (!payout) {
+      return res.status(404).json({ success: false, message: 'Payout request not found' });
+    }
+
+    const prevStatus = payout.status;
+    if (prevStatus === status) {
+      return res.status(200).json({ success: true, message: 'Status unchanged', payout });
+    }
+    if (prevStatus === 'Completed' || prevStatus === 'Rejected') {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot modify a payout that is already ${prevStatus}.`
+      });
+    }
+
+    payout.status = status;
+
+    // Restore vendor available balance if admin rejects the payout request
+    if (status === 'Rejected') {
+      restaurant.withdrawnAmount = Math.max(
+        0,
+        Number(((restaurant.withdrawnAmount || 0) - Number(payout.amount || 0)).toFixed(2))
+      );
+      try {
+        await LedgerEntry.create({
+          restaurantId: restaurant._id,
+          payoutId: `${payout.payoutId}-REJECTED`,
+          type: 'adjustment',
+          netAmount: Number(payout.amount || 0),
+          note: `Payout #${payout.payoutId} rejected — balance restored`
+        });
+      } catch (ledgerErr) {
+        if (ledgerErr?.code !== 11000) {
+          console.error('Payout rejection ledger error:', ledgerErr.message);
+        }
+      }
+    }
+
+    await restaurant.save();
+
+    // Notify vendor via in-app notification & email
+    await Notification.create({
+      userId: restaurant.ownerId,
+      title: `Payout #${payout.payoutId}: ${status}`,
+      message: `Your withdrawal of ₹${Math.round(payout.amount)} is now ${status}.`,
+      type: 'system',
+      link: '/vendor/earnings'
+    });
+
+    const ownerUser = await User.findById(restaurant.ownerId).select('email name').lean();
+    if (ownerUser?.email) {
+      sendEmail({
+        to: ownerUser.email,
+        subject: `Payout #${payout.payoutId} is now ${status} - TheQuickBites`,
+        text: `Hi ${ownerUser.name || 'Partner'}, your payout request #${payout.payoutId} for Rs.${payout.amount} has been updated to ${status}.`
+      }).catch(console.error);
+    }
+
+    res.status(200).json({
+      success: true,
+      message: `Payout #${payout.payoutId} marked ${status}`,
+      payout
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Admin: Get immutable financial ledger entries
+// @route   GET /api/admin/ledger
+// @access  Private (Admin)
+export const getLedgerEntriesAdmin = async (req, res, next) => {
+  try {
+    const entries = await LedgerEntry.find()
+      .populate('restaurantId', 'name')
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+
+    res.status(200).json({
+      success: true,
+      count: entries.length,
+      entries
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Admin: Get vendors with private KYC fields for verification
+// @route   GET /api/admin/vendors-kyc
+// @access  Private (Admin)
+export const getVendorsKycAdmin = async (req, res, next) => {
+  try {
+    const vendors = await Restaurant.find()
+      .select('+fssaiNumber +panNumber +bankAccountLast4')
+      .populate('ownerId', 'name email phone status')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    res.status(200).json({
+      success: true,
+      count: vendors.length,
+      vendors
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Admin: Update vendor verification status & KYC notes
+// @route   PATCH /api/admin/vendors/:id/verify
+// @access  Private (Admin)
+export const updateVendorVerificationAdmin = async (req, res, next) => {
+  try {
+    const { verificationStatus, verificationNotes, isApproved, fssaiNumber } = req.body;
+    const restaurant = await Restaurant.findById(req.params.id).select('+fssaiNumber +panNumber +bankAccountLast4');
+    if (!restaurant) {
+      return res.status(404).json({ success: false, message: 'Vendor stall not found' });
+    }
+
+    if (verificationStatus && ['pending', 'verified', 'rejected'].includes(verificationStatus)) {
+      restaurant.verificationStatus = verificationStatus;
+      if (verificationStatus === 'verified') restaurant.isApproved = true;
+      if (verificationStatus === 'rejected') restaurant.isApproved = false;
+    }
+    if (typeof isApproved === 'boolean') {
+      restaurant.isApproved = isApproved;
+    }
+    if (typeof verificationNotes === 'string') {
+      restaurant.verificationNotes = verificationNotes.trim().slice(0, 300);
+    }
+    if (typeof fssaiNumber === 'string') {
+      restaurant.fssaiNumber = fssaiNumber.trim().slice(0, 40);
+    }
+
+    await restaurant.save();
+
+    await Notification.create({
+      userId: restaurant.ownerId,
+      title: `Stall Verification: ${(restaurant.verificationStatus || 'updated').toUpperCase()}`,
+      message:
+        restaurant.verificationNotes ||
+        `Your stall "${restaurant.name}" verification status is now ${restaurant.verificationStatus}.`,
+      type: 'system',
+      link: '/vendor/settings'
+    });
+
+    res.status(200).json({
+      success: true,
+      message: `Vendor verification updated to ${restaurant.verificationStatus}`,
+      vendor: restaurant
     });
   } catch (err) {
     next(err);

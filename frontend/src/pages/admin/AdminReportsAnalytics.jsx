@@ -6,8 +6,8 @@ import { Skeleton } from '../../components/common/Skeleton';
 import { downloadCsv } from '../../utils/exportCsv';
 
 const AdminReportsAnalytics = () => {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(() => api.getCached('/analytics/admin') || null);
+  const [loading, setLoading] = useState(() => !api.getCached('/analytics/admin'));
 
   useEffect(() => {
     api

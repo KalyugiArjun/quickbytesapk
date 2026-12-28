@@ -18,15 +18,15 @@ import { useToast } from '../../context/ToastContext';
 
 const AdminDashboard = () => {
   const { showToast } = useToast();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(() => api.getCached('/analytics/admin') || null);
+  const [loading, setLoading] = useState(() => !api.getCached('/analytics/admin'));
   const [refreshing, setRefreshing] = useState(false);
   const [selectedStatusFilter, setSelectedStatusFilter] = useState('ALL');
 
   const fetchAdminData = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true);
     try {
-      const res = await api.get('/analytics/admin');
+      const res = await api.get('/analytics/admin', manual ? { forceRefresh: true } : undefined);
       if (res.data?.success) {
         setData(res.data);
       }
@@ -336,12 +336,14 @@ const AdminDashboard = () => {
                     <td>
                       <select
                         value={o.orderStatus}
+                        disabled={o.orderStatus === 'delivered' || o.orderStatus === 'cancelled'}
                         onChange={(e) => handleUpdateOrderStatus(o._id, e.target.value)}
                         className="zadmin-select"
                       >
                         <option value="placed">Placed</option>
                         <option value="confirmed">Confirmed</option>
                         <option value="preparing">Preparing</option>
+                        <option value="ready">Ready</option>
                         <option value="out_for_delivery">Out for Delivery</option>
                         <option value="delivered">Delivered</option>
                         <option value="cancelled">Cancelled</option>

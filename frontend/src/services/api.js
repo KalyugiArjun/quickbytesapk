@@ -71,6 +71,15 @@ const invalidateForMutation = (url = '') => {
   } else if (url.includes('/reviews')) {
     clearApiCache('/reviews');
     clearApiCache('/restaurants');
+  } else if (url.includes('/admin/payouts')) {
+    clearApiCache('/admin/payouts');
+    clearApiCache('/admin/ledger');
+    clearApiCache('/analytics');
+    clearApiCache('/restaurants');
+  } else if (url.includes('/admin/vendors')) {
+    clearApiCache('/admin/vendors-kyc');
+    clearApiCache('/restaurants');
+    clearApiCache('/analytics');
   } else if (url.includes('/auth/logout')) {
     clearApiCache();
   } else if (url.includes('/auth')) {

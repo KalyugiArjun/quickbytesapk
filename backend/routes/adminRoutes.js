@@ -7,7 +7,12 @@ import {
   updateSiteConfig,
   getFeedbacksAdmin,
   updateFeedbackStatusAdmin,
-  broadcastNotificationAdmin
+  broadcastNotificationAdmin,
+  getAllPayoutsAdmin,
+  updatePayoutStatusAdmin,
+  getLedgerEntriesAdmin,
+  getVendorsKycAdmin,
+  updateVendorVerificationAdmin
 } from '../controllers/adminController.js';
 import { protect, authorize } from '../middleware/auth.js';
 
@@ -21,5 +26,10 @@ router.delete('/users/:id', protect, authorize('admin'), deleteUserAdmin);
 router.get('/feedbacks', protect, authorize('admin'), getFeedbacksAdmin);
 router.patch('/feedbacks/:id', protect, authorize('admin'), updateFeedbackStatusAdmin);
 router.post('/broadcast', protect, authorize('admin'), broadcastNotificationAdmin);
+router.get('/payouts', protect, authorize('admin'), getAllPayoutsAdmin);
+router.patch('/payouts/:restaurantId/:payoutId', protect, authorize('admin'), updatePayoutStatusAdmin);
+router.get('/ledger', protect, authorize('admin'), getLedgerEntriesAdmin);
+router.get('/vendors-kyc', protect, authorize('admin'), getVendorsKycAdmin);
+router.patch('/vendors/:id/verify', protect, authorize('admin'), updateVendorVerificationAdmin);
 
 export default router;
