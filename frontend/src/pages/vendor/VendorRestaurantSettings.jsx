@@ -5,7 +5,6 @@ import {
   Store,
   MapPin,
   Clock,
-  Bike,
   IndianRupee,
   Tag,
   Camera,
@@ -82,7 +81,6 @@ const VendorRestaurantSettings = () => {
   const [deliveryFee, setDeliveryFee] = useState(() => String(cachedRest?.deliveryFee ?? 15));
   const [minOrderValue, setMinOrderValue] = useState(() => String(cachedRest?.minOrderValue ?? 49));
   const [deliveryTimeMinutes, setDeliveryTimeMinutes] = useState(() => String(cachedRest?.deliveryTimeMinutes ?? 10));
-  const [distanceKm, setDistanceKm] = useState(() => String(cachedRest?.distanceKm ?? 0.5));
   const [latitude, setLatitude] = useState(() => (cachedRest?.latitude != null ? String(cachedRest.latitude) : ''));
   const [longitude, setLongitude] = useState(() => (cachedRest?.longitude != null ? String(cachedRest.longitude) : ''));
   const [offerText, setOfferText] = useState(() => cachedRest?.offerText || '');
@@ -117,7 +115,6 @@ const VendorRestaurantSettings = () => {
           setDeliveryFee(String(r.deliveryFee ?? 15));
           setMinOrderValue(String(r.minOrderValue ?? 49));
           setDeliveryTimeMinutes(String(r.deliveryTimeMinutes ?? 10));
-          setDistanceKm(String(r.distanceKm ?? 0.5));
           setLatitude(r.latitude != null ? String(r.latitude) : '');
           setLongitude(r.longitude != null ? String(r.longitude) : '');
           setOfferText(r.offerText || '');
@@ -253,7 +250,6 @@ const VendorRestaurantSettings = () => {
         deliveryFee: Math.max(0, Number(deliveryFee) || 0),
         minOrderValue: Math.max(0, Number(minOrderValue) || 0),
         deliveryTimeMinutes: Math.max(1, Number(deliveryTimeMinutes) || 10),
-        distanceKm: Math.max(0.05, Number(distanceKm) || 0.5),
         ...(latitude !== '' && longitude !== '' && Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude))
           ? { latitude: Number(latitude), longitude: Number(longitude) }
           : {}),
@@ -294,7 +290,6 @@ const VendorRestaurantSettings = () => {
     deliveryFee: Number(deliveryFee) || 0,
     minOrderValue: Number(minOrderValue) || 0,
     deliveryTimeMinutes: Number(deliveryTimeMinutes) || 10,
-    distanceKm: Number(distanceKm) || 0.5,
     offerText,
     isPureVeg,
     isOpen
@@ -355,19 +350,6 @@ const VendorRestaurantSettings = () => {
       </div>
 
       <form onSubmit={handleSaveSettings} className="container zsubpage-container home-stagger-grid">
-        {/* Live HomePage Card Preview */}
-        <section className="zvendor-section-card">
-          <div className="zvendor-section-head">
-            <div>
-              <h3>{t('livePreview')}</h3>
-              <p>{t('liveSettingsPreviewSub')}</p>
-            </div>
-          </div>
-          <div className="zvendor-preview-wrap">
-            <RestaurantCard restaurant={livePreviewRestaurant} />
-          </div>
-        </section>
-
         {/* Section 1: Photos */}
         <section className="zvendor-section-card">
           <div className="zvendor-head-title">
@@ -396,9 +378,13 @@ const VendorRestaurantSettings = () => {
               </div>
               <input
                 type="text"
-                value={bannerImage}
+                value={bannerImage && !bannerImage.startsWith('data:') ? bannerImage : ''}
                 onChange={(e) => setBannerImage(e.target.value)}
-                placeholder={t('pastePhotoUrl')}
+                placeholder={
+                  bannerImage?.startsWith('data:')
+                    ? 'Photo uploaded from device (tap Upload to change)'
+                    : t('pastePhotoUrl')
+                }
                 className="qb-field__input qb-field__input--plain"
               />
             </div>
@@ -429,9 +415,13 @@ const VendorRestaurantSettings = () => {
               </div>
               <input
                 type="text"
-                value={logo}
+                value={logo && !logo.startsWith('data:') ? logo : ''}
                 onChange={(e) => setLogo(e.target.value)}
-                placeholder={t('pastePhotoUrl')}
+                placeholder={
+                  logo?.startsWith('data:')
+                    ? 'Photo uploaded from device (tap Upload to change)'
+                    : t('pastePhotoUrl')
+                }
                 className="qb-field__input qb-field__input--plain"
               />
             </div>
@@ -495,42 +485,25 @@ const VendorRestaurantSettings = () => {
                 ))}
               </div>
             </div>
+          </div>
 
-            <div className="qb-field">
-              <label className="qb-field__label">
-                <Bike size={13} /> Distance:{' '}
-                {Number(distanceKm) > 0
-                  ? Number(distanceKm) < 1
-                    ? `${Math.round(Number(distanceKm) * 1000)} m`
-                    : `${Number(distanceKm).toFixed(2).replace(/\.?0+$/, '')} km`
-                  : 'e.g. 0.5 km'}
-              </label>
-              <input
-                type="number"
-                step="any"
-                min={0.01}
-                value={distanceKm}
-                onChange={(e) => setDistanceKm(e.target.value)}
-                className="qb-field__input qb-field__input--plain"
-              />
-              <div className="zvendor-mini-pills">
-                {[
-                  { v: '0.3', l: '300m' },
-                  { v: '0.5', l: '500m' },
-                  { v: '0.8', l: '800m' },
-                  { v: '1.0', l: '1 km' }
-                ].map((d) => (
-                  <button
-                    key={d.v}
-                    type="button"
-                    className={`zvendor-mini-pill ${Number(distanceKm) === Number(d.v) ? 'active' : ''}`}
-                    onClick={() => setDistanceKm(d.v)}
-                  >
-                    {d.l}
-                  </button>
-                ))}
-              </div>
-            </div>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '10px 12px',
+              borderRadius: '10px',
+              background: '#EDF5F0',
+              color: '#123524',
+              fontSize: '12px',
+              fontWeight: 500
+            }}
+          >
+            <Navigation size={14} style={{ flexShrink: 0 }} />
+            <span>
+              Distance is calculated automatically from your stall GPS and the customer&apos;s live location.
+            </span>
           </div>
 
           <div className="qb-field">
@@ -851,6 +824,19 @@ const VendorRestaurantSettings = () => {
               placeholder="e.g. yourname@okaxis or mobile@paytm"
               className="qb-field__input qb-field__input--plain"
             />
+          </div>
+        </section>
+
+        {/* Live HomePage Card Preview (Right above Save) */}
+        <section className="zvendor-section-card">
+          <div className="zvendor-section-head">
+            <div>
+              <h3>{t('livePreview')}</h3>
+              <p>{t('liveSettingsPreviewSub')}</p>
+            </div>
+          </div>
+          <div className="zvendor-preview-wrap">
+            <RestaurantCard restaurant={livePreviewRestaurant} />
           </div>
         </section>
 

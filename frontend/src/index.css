@@ -12303,3 +12303,30 @@ body:has(.qb-modal-overlay, .qb-dish-overlay, .qb-drawer-overlay) {
   font-size: 12px;
   color: #5C625E;
 }
+
+/* Login / Partner Register Footer Switch Link */
+.zlogin-switch {
+  margin: 20px 0 4px;
+  padding-top: 16px;
+  border-top: 1px solid #ECE7DC;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 500;
+  color: #5C625E;
+  line-height: 1.5;
+}
+
+.zlogin-switch__link {
+  color: #123524;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1.5px;
+  margin-left: 2px;
+  transition: color 0.15s ease;
+}
+
+.zlogin-switch__link:hover,
+.zlogin-switch__link:active {
+  color: #D96E00;
+}

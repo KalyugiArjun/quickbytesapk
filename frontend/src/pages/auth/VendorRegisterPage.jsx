@@ -10,6 +10,7 @@ import {
   EyeOff,
   MapPin,
   ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   Camera,
   Navigation,
@@ -320,7 +321,8 @@ const VendorRegisterPage = () => {
               </div>
 
               <Button type="submit" variant="primary" size="lg" fullWidth>
-                Continue to Stall &amp; GPS →
+                <span>Next: Stall Details &amp; Location</span>
+                <ArrowRight size={17} />
               </Button>
             </form>
           ) : (
