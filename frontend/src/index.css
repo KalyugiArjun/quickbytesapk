@@ -12054,3 +12054,252 @@ body:has(.qb-modal-overlay, .qb-dish-overlay, .qb-drawer-overlay) {
 
 
 
+
+/* Clean, Beginner-Friendly Vendor Dashboard (.zvd-*) */
+.zvd-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.zvd-hero {
+  gap: 16px;
+}
+
+.zvd-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.zvd-hero-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.1);
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.16s ease, transform 0.12s ease;
+}
+
+.zvd-hero-btn:active {
+  transform: scale(0.98);
+}
+
+.zvd-hero-btn--primary {
+  background: #FF8A00;
+  border-color: #FF8A00;
+  color: #FFFFFF;
+}
+
+/* Quick Start Checklist */
+.zvd-checklist-card {
+  border-color: #E2DACB;
+}
+
+.zvd-step-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #F0ECE3;
+  color: #123524;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.zvd-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.zvd-check-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #ECE7DC;
+  background: #FAF8F3;
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.zvd-check-row:hover {
+  border-color: #C8D3CC;
+  background: #F5F2EB;
+}
+
+.zvd-check-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #8E9690;
+  flex-shrink: 0;
+}
+
+.zvd-check-icon--done {
+  color: #16A34A;
+}
+
+.zvd-check-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.zvd-check-body strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1C1C1C;
+  line-height: 1.3;
+}
+
+.zvd-check-title--done {
+  color: #5C625E !important;
+  text-decoration: line-through;
+}
+
+.zvd-check-body small {
+  font-size: 12px;
+  color: #5C625E;
+  line-height: 1.3;
+}
+
+.zvd-done-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: #16A34A;
+  flex-shrink: 0;
+}
+
+/* Clean 2x2 KPI Snapshot Grid */
+.zvd-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.zvd-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid #ECE7DC;
+  background: #FFFFFF;
+  text-decoration: none;
+  box-shadow: 0 2px 10px rgba(18, 53, 36, 0.04);
+  transition: border-color 0.16s ease, transform 0.12s ease;
+}
+
+.zvd-kpi-card:active {
+  transform: scale(0.985);
+}
+
+.zvd-kpi-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #5C625E;
+}
+
+.zvd-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #16A34A;
+  flex-shrink: 0;
+}
+
+.zvd-kpi-value {
+  font-size: 24px;
+  font-weight: 600;
+  color: #1C1C1C;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.zvd-kpi-value--green {
+  color: #123524;
+}
+
+.zvd-kpi-card small {
+  font-size: 12px;
+  color: #717873;
+  font-variant-numeric: tabular-nums;
+}
+
+.zvd-kpi-cta {
+  color: #D96E00 !important;
+  font-weight: 600;
+}
+
+/* Compact 2x2 Quick Actions */
+.zvd-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.zvd-action-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #ECE7DC;
+  background: #FAF8F3;
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.zvd-action-tile:hover {
+  border-color: #C8D3CC;
+  background: #F5F2EB;
+}
+
+.zvd-action-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.zvd-action-text strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1C1C1C;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.zvd-action-text small {
+  font-size: 12px;
+  color: #5C625E;
+}

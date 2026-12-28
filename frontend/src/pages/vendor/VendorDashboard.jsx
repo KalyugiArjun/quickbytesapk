@@ -1,26 +1,24 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  IndianRupee,
-  ShoppingBag,
   Clock,
   Star,
   UtensilsCrossed,
   TrendingUp,
   Power,
-  Sparkles,
   Store,
-  Leaf,
   Edit3,
   ChevronRight,
   MapPin,
   LogOut,
   RefreshCw,
   Tag,
-  Wallet,
   ClipboardList,
   Plus,
-  Trash2
+  Trash2,
+  Bell,
+  CheckCircle2,
+  Circle
 } from 'lucide-react';
 import api from '../../services/api';
 import Badge from '../../components/common/Badge';
@@ -162,14 +160,13 @@ const VendorDashboard = () => {
       <div className="zsubpage">
         <div className="zprof-mobile-bar">
           <span className="zvendor-bar-slot" />
-          <span className="zprof-mobile-title">
-            Vendor <span className="zprof-title-accent">Studio</span>
-          </span>
+          <span className="zprof-mobile-title">{t('vendorStudio')}</span>
           <span className="zvendor-bar-slot" />
         </div>
         <div className="container zsubpage-container">
-          <Skeleton height="130px" borderRadius="18px" />
-          <Skeleton height="180px" borderRadius="18px" />
+          <Skeleton height="116px" borderRadius="18px" />
+          <Skeleton height="140px" borderRadius="18px" />
+          <Skeleton height="160px" borderRadius="18px" />
         </div>
       </div>
     );
@@ -177,13 +174,45 @@ const VendorDashboard = () => {
 
   const activeOrders = orders.filter((o) => !['delivered', 'cancelled'].includes(o.orderStatus));
   const stats = analytics?.stats || {};
+  const dishCount = Number(stats.totalMenuItems ?? 0);
   const formatCur = (val) => `₹${Math.round(Number(val || 0)).toLocaleString('en-IN')}`;
   const dailyRev = analytics?.dailyRevenue || [];
   const maxDayRev = Math.max(1, ...dailyRev.map((d) => d.revenue || 0));
 
+  // Simple onboarding checklist for brand-new stalls (auto-hides when done)
+  const hasPhotoAndLocation = Boolean(
+    restaurant?.address?.street &&
+      (restaurant?.logo || restaurant?.bannerImage)
+  );
+  const setupSteps = [
+    {
+      id: 'dish',
+      done: dishCount > 0,
+      title: t('stepAddDish'),
+      sub: t('stepAddDishSub'),
+      to: '/vendor/menu'
+    },
+    {
+      id: 'stall',
+      done: hasPhotoAndLocation,
+      title: t('stepCheckStall'),
+      sub: t('stepCheckStallSub'),
+      to: '/vendor/settings'
+    },
+    {
+      id: 'open',
+      done: Boolean(restaurant?.isOpen),
+      title: t('stepOpenStall'),
+      sub: t('stepOpenStallSub'),
+      action: () => handleToggleSetting('isOpen', 'Stall Status')
+    }
+  ];
+  const completedSteps = setupSteps.filter((s) => s.done).length;
+  const showChecklist = completedSteps < setupSteps.length;
+
   return (
     <div className="zsubpage zsub-fade-enter zvendor-page">
-      {/* Symmetric Mobile Sticky Top Header */}
+      {/* Sticky Top Header */}
       <div className="zprof-mobile-bar">
         <button
           type="button"
@@ -194,11 +223,9 @@ const VendorDashboard = () => {
           <RefreshCw size={16} className={refreshing ? 'qb-spin' : ''} />
         </button>
 
-        <h1 className="zprof-mobile-title">
-          {t('vendorStudio')}
-        </h1>
+        <h1 className="zprof-mobile-title">{t('vendorStudio')}</h1>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
           <LanguageSwitcher compact />
           <button
             type="button"
@@ -207,34 +234,31 @@ const VendorDashboard = () => {
               logout();
               navigate('/login');
             }}
-            aria-label="Log out"
+            aria-label={t('logOut')}
           >
             <LogOut size={16} />
           </button>
         </div>
       </div>
 
-      <div className="container zsubpage-container home-stagger-grid">
-        {/* Hero Forest-Green Stall Status Banner */}
-        <section className="zsub-banner zsub-banner--pop">
+      <div className="container zsubpage-container zvd-stack">
+        {/* 1. Calm Hero Stall Card */}
+        <section className="zsub-banner zvd-hero">
           <div className="zvendor-hero-top">
             <div className="zvendor-hero-id">
               <img
                 src={restaurant?.logo || '/vendors/vendor-1.jpg'}
-                alt={restaurant?.name}
+                alt={restaurant?.name || 'Stall'}
                 className="zvendor-hero-avatar"
                 onError={(e) => {
                   e.currentTarget.src = '/vendors/vendor-1.jpg';
                 }}
               />
               <div className="zvendor-hero-titles">
-                <span className="zvendor-kicker">
-                  <Sparkles size={11} /> {t('liveStallControl')}
-                </span>
-                <h2>{restaurant?.name || 'Your Street Food Stall'}</h2>
+                <h2>{restaurant?.name || t('stallSetup')}</h2>
                 <p>
                   <MapPin size={12} />
-                  <span>{restaurant?.address?.street || 'Location not set'}</span>
+                  <span>{restaurant?.address?.street || t('selectLocation')}</span>
                 </p>
               </div>
             </div>
@@ -246,155 +270,126 @@ const VendorDashboard = () => {
               className={`zvendor-status-toggle ${
                 restaurant?.isOpen ? 'zvendor-status-toggle--open' : 'zvendor-status-toggle--closed'
               }`}
+              aria-pressed={Boolean(restaurant?.isOpen)}
             >
               <Power size={14} />
               <span>{restaurant?.isOpen ? t('open') : t('closed')}</span>
             </button>
           </div>
 
-          {/* 1-Tap Quick HomePage Visibility Switches */}
-          <div className="zvendor-quick-switches">
-            <button
-              type="button"
-              onClick={() => handleToggleSetting('isPureVeg', 'Pure Veg Tag')}
-              disabled={togglingField === 'isPureVeg'}
-              className={`zvendor-chip-toggle ${restaurant?.isPureVeg ? 'zvendor-chip-toggle--on' : ''}`}
-            >
-              <Leaf size={13} />
-              <span>{t('veg')}: {restaurant?.isPureVeg ? t('on') : t('off')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleToggleSetting('isFeatured', 'HomePage Spotlight')}
-              disabled={togglingField === 'isFeatured'}
-              className={`zvendor-chip-toggle ${restaurant?.isFeatured ? 'zvendor-chip-toggle--on' : ''}`}
-            >
-              <Sparkles size={13} />
-              <span>{t('featured')}: {restaurant?.isFeatured ? t('on') : t('off')}</span>
-            </button>
-
+          <div className="zvd-hero-actions">
+            <Link to="/vendor/settings" className="zvd-hero-btn zvd-hero-btn--primary">
+              <Edit3 size={14} />
+              <span>{t('editStall')}</span>
+            </Link>
             <button
               type="button"
               onClick={() => {
                 playSingleVendorAlertBurst();
-                showToast('Order alert ringtone active!', 'success');
+                showToast('Order alert ringtone active', 'success');
               }}
-              className="zvendor-chip-toggle zvendor-chip-toggle--on"
+              className="zvd-hero-btn"
             >
+              <Bell size={14} />
               <span>{t('testRing')}</span>
             </button>
-
-            <Link to="/vendor/settings" className="zvendor-edit-banner-btn">
-              <Edit3 size={13} />
-              <span>{t('editStall')}</span>
-            </Link>
           </div>
         </section>
 
-        {/* Quick Tools 2x3 Navigation Grid */}
-        <section className="zvendor-tools-grid">
-          <Link to="/vendor/orders" className="zvendor-tool-tile">
-            <span className="zvendor-tool-icon zvendor-kpi-icon--orange">
-              <ClipboardList size={18} />
-            </span>
-            <strong>{t('orders')}</strong>
-            <small>{activeOrders.length} {t('active')}</small>
-          </Link>
-
-          <Link to="/vendor/menu" className="zvendor-tool-tile">
-            <span className="zvendor-tool-icon zvendor-kpi-icon--green">
-              <UtensilsCrossed size={18} />
-            </span>
-            <strong>{t('menu')}</strong>
-            <small>{stats.totalMenuItems ?? 0} {t('dishes')}</small>
-          </Link>
-
-          <button
-            type="button"
-            className="zvendor-tool-tile"
-            onClick={() => setIsCouponModalOpen(true)}
-          >
-            <span className="zvendor-tool-icon zvendor-kpi-icon--orange">
-              <Tag size={18} />
-            </span>
-            <strong>{t('offers')}</strong>
-            <small>{coupons.length} {t('codes')}</small>
-          </button>
-
-          <Link to="/vendor/earnings" className="zvendor-tool-tile">
-            <span className="zvendor-tool-icon zvendor-kpi-icon--green">
-              <Wallet size={18} />
-            </span>
-            <strong>{t('earnings')}</strong>
-            <small>{formatCur(stats.availableBalance || 0)}</small>
-          </Link>
-
-          <Link to="/vendor/reviews" className="zvendor-tool-tile">
-            <span className="zvendor-tool-icon zvendor-kpi-icon--orange">
-              <Star size={18} />
-            </span>
-            <strong>{t('reviews')}</strong>
-            <small>{restaurant?.rating || 4.8} ★</small>
-          </Link>
-
-          <Link to="/vendor/settings" className="zvendor-tool-tile">
-            <span className="zvendor-tool-icon zvendor-kpi-icon--green">
-              <Store size={18} />
-            </span>
-            <strong>{t('stallSetup')}</strong>
-            <small>{t('photoAndPrice')}</small>
-          </Link>
-        </section>
-
-        {/* Live KPI Grid (100% Real MongoDB Stats) */}
-        <section className="zvendor-kpi-grid">
-          <div className="zvendor-kpi-card">
-            <div className="zvendor-kpi-top">
-              <span className="zvendor-kpi-icon zvendor-kpi-icon--green">
-                <IndianRupee size={17} />
+        {/* 2. Quick Start Checklist (Auto-hides once complete) */}
+        {showChecklist && (
+          <section className="zvendor-section-card zvd-checklist-card">
+            <div className="zvendor-section-head">
+              <div>
+                <h3>{t('quickStartTitle')}</h3>
+                <p>{t('quickStartSub')}</p>
+              </div>
+              <span className="zvd-step-badge">
+                {completedSteps}/{setupSteps.length}
               </span>
-              <span className="zvendor-kpi-label">{t('netRevenue')}</span>
             </div>
-            <strong className="zvendor-kpi-value">{formatCur(stats.netEarnings ?? stats.totalRevenue ?? 0)}</strong>
+
+            <div className="zvd-checklist">
+              {setupSteps.map((step) => {
+                const rowContent = (
+                  <>
+                    <span className={`zvd-check-icon ${step.done ? 'zvd-check-icon--done' : ''}`}>
+                      {step.done ? <CheckCircle2 size={18} /> : <Circle size={18} />}
+                    </span>
+                    <span className="zvd-check-body">
+                      <strong className={step.done ? 'zvd-check-title--done' : ''}>
+                        {step.title}
+                      </strong>
+                      <small>{step.sub}</small>
+                    </span>
+                    {step.done ? (
+                      <span className="zvd-done-tag">{t('done')}</span>
+                    ) : (
+                      <ChevronRight size={16} color="#8E9690" />
+                    )}
+                  </>
+                );
+
+                return step.to ? (
+                  <Link key={step.id} to={step.to} className="zvd-check-row">
+                    {rowContent}
+                  </Link>
+                ) : (
+                  <button
+                    key={step.id}
+                    type="button"
+                    onClick={step.action}
+                    className="zvd-check-row"
+                    disabled={togglingField === 'isOpen'}
+                  >
+                    {rowContent}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* 3. Clean 2x2 Snapshot KPI Grid */}
+        <section className="zvd-kpi-grid">
+          <Link to="/vendor/earnings" className="zvd-kpi-card">
+            <span className="zvd-kpi-label">{t('netRevenue')}</span>
+            <strong className="zvd-kpi-value zvd-kpi-value--green">
+              {formatCur(stats.netEarnings ?? stats.totalRevenue ?? 0)}
+            </strong>
             <small>{t('gross')}: {formatCur(stats.totalRevenue || 0)}</small>
-          </div>
+          </Link>
 
-          <div className="zvendor-kpi-card">
-            <div className="zvendor-kpi-top">
-              <span className="zvendor-kpi-icon zvendor-kpi-icon--orange">
-                <ShoppingBag size={17} />
-              </span>
-              <span className="zvendor-kpi-label">{t('totalOrders')}</span>
-            </div>
-            <strong className="zvendor-kpi-value">{stats.totalOrders ?? orders.length}</strong>
+          <Link to="/vendor/orders" className="zvd-kpi-card">
+            <span className="zvd-kpi-label">
+              {activeOrders.length > 0 && <span className="zvd-live-dot" />}
+              {t('activeOrdersLabel')}
+            </span>
+            <strong className="zvd-kpi-value">{activeOrders.length}</strong>
+            <small>{t('orders')}</small>
+          </Link>
+
+          <Link to="/vendor/orders" className="zvd-kpi-card">
+            <span className="zvd-kpi-label">{t('totalOrders')}</span>
+            <strong className="zvd-kpi-value">{stats.totalOrders ?? orders.length}</strong>
             <small>{stats.completedOrdersCount ?? 0} {t('delivered')}</small>
-          </div>
+          </Link>
+
+          <Link to="/vendor/menu" className="zvd-kpi-card">
+            <span className="zvd-kpi-label">{t('menuDishesLabel')}</span>
+            <strong className="zvd-kpi-value">{dishCount}</strong>
+            <small className="zvd-kpi-cta">+ {t('addDishShort')}</small>
+          </Link>
         </section>
 
-        {/* Live HomePage Stall Preview */}
-        <section className="zvendor-section-card">
-          <div className="zvendor-section-head">
-            <div>
-              <h3>{t('livePreview')}</h3>
-              <p>{t('previewSub')}</p>
-            </div>
-            <Link to="/vendor/settings" className="zvendor-pill-link">
-              {t('customize')} <ChevronRight size={14} />
-            </Link>
-          </div>
-
-          <div className="zvendor-preview-wrap">
-            <RestaurantCard restaurant={restaurant} />
-          </div>
-        </section>
-
-        {/* Active Kitchen Tickets */}
+        {/* 4. Live Kitchen Tickets (Promoted Above Preview!) */}
         <section className="zvendor-section-card">
           <div className="zvendor-section-head">
             <div className="zvendor-head-title">
               <Clock size={18} color="#FF8A00" />
-              <h3>{t('liveKitchenTickets')} ({activeOrders.length})</h3>
+              <h3>
+                {t('liveKitchenTickets')} ({activeOrders.length})
+              </h3>
             </div>
             <Link to="/vendor/orders" className="zvendor-pill-link">
               {t('allOrders')} <ChevronRight size={14} />
@@ -402,9 +397,7 @@ const VendorDashboard = () => {
           </div>
 
           {activeOrders.length === 0 ? (
-            <div className="zvendor-empty-inline">
-              {t('noActiveTickets')}
-            </div>
+            <div className="zvendor-empty-inline">{t('noActiveTickets')}</div>
           ) : (
             <div className="zvendor-tickets-list">
               {activeOrders.slice(0, 5).map((order) => (
@@ -412,7 +405,9 @@ const VendorDashboard = () => {
                   <div className="zvendor-ticket-info">
                     <div className="zvendor-ticket-top">
                       <strong>#{order.orderNumber}</strong>
-                      <Badge variant={order.orderStatus}>{order.orderStatus.replace('_', ' ')}</Badge>
+                      <Badge variant={order.orderStatus}>
+                        {order.orderStatus.replace('_', ' ')}
+                      </Badge>
                       <span>
                         {new Date(order.createdAt).toLocaleTimeString([], {
                           hour: '2-digit',
@@ -430,7 +425,7 @@ const VendorDashboard = () => {
 
                   <div className="zvendor-ticket-actions">
                     {order.orderStatus === 'placed' && (
-                      <div style={{ display: 'flex', gap: '6px' }}>
+                      <div style={{ display: 'flex', gap: '8px' }}>
                         <Button
                           variant="danger"
                           size="sm"
@@ -481,7 +476,59 @@ const VendorDashboard = () => {
           )}
         </section>
 
-        {/* Real 7-Day Revenue & Top Selling Dishes */}
+        {/* 5. Compact 2x2 Quick Actions */}
+        <section className="zvendor-section-card">
+          <div className="zvendor-section-head">
+            <h3>{t('quickActions')}</h3>
+          </div>
+          <div className="zvd-actions-grid">
+            <Link to="/vendor/menu" className="zvd-action-tile">
+              <span className="zvendor-tool-icon zvendor-kpi-icon--green">
+                <UtensilsCrossed size={18} />
+              </span>
+              <span className="zvd-action-text">
+                <strong>{t('menu')}</strong>
+                <small>{dishCount} {t('dishes')}</small>
+              </span>
+            </Link>
+
+            <button
+              type="button"
+              className="zvd-action-tile"
+              onClick={() => setIsCouponModalOpen(true)}
+            >
+              <span className="zvendor-tool-icon zvendor-kpi-icon--orange">
+                <Tag size={18} />
+              </span>
+              <span className="zvd-action-text">
+                <strong>{t('offers')}</strong>
+                <small>{coupons.length} {t('codes')}</small>
+              </span>
+            </button>
+
+            <Link to="/vendor/reviews" className="zvd-action-tile">
+              <span className="zvendor-tool-icon zvendor-kpi-icon--orange">
+                <Star size={18} />
+              </span>
+              <span className="zvd-action-text">
+                <strong>{t('reviews')}</strong>
+                <small>{restaurant?.rating || 4.8} ★</small>
+              </span>
+            </Link>
+
+            <Link to="/vendor/settings" className="zvd-action-tile">
+              <span className="zvendor-tool-icon zvendor-kpi-icon--green">
+                <Store size={18} />
+              </span>
+              <span className="zvd-action-text">
+                <strong>{t('stallSetup')}</strong>
+                <small>{t('photoAndPrice')}</small>
+              </span>
+            </Link>
+          </div>
+        </section>
+
+        {/* 6. Last 7 Days Sales & Top Dishes */}
         <div className="zvendor-two-col">
           <section className="zvendor-section-card">
             <div className="zvendor-head-title">
@@ -506,13 +553,11 @@ const VendorDashboard = () => {
 
           <section className="zvendor-section-card">
             <div className="zvendor-head-title">
-              <UtensilsCrossed size={18} color="#FF8A00" />
+              <ClipboardList size={18} color="#FF8A00" />
               <h3>{t('topSellingDishes')}</h3>
             </div>
             {!analytics?.popularDishes?.length ? (
-              <div className="zvendor-empty-inline">
-                {t('noTopDishes')}
-              </div>
+              <div className="zvendor-empty-inline">{t('noTopDishes')}</div>
             ) : (
               <div className="zvendor-top-dishes">
                 {analytics.popularDishes.map((dish, idx) => (
@@ -528,6 +573,23 @@ const VendorDashboard = () => {
             )}
           </section>
         </div>
+
+        {/* 7. HomePage Live Preview (Cleanly at the bottom) */}
+        <section className="zvendor-section-card">
+          <div className="zvendor-section-head">
+            <div>
+              <h3>{t('livePreview')}</h3>
+              <p>{t('previewSub')}</p>
+            </div>
+            <Link to="/vendor/settings" className="zvendor-pill-link">
+              {t('customize')} <ChevronRight size={14} />
+            </Link>
+          </div>
+
+          <div className="zvendor-preview-wrap">
+            <RestaurantCard restaurant={restaurant} />
+          </div>
+        </section>
       </div>
 
       {/* Stall Offers & Promo Codes Modal */}
