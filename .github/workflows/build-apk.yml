@@ -48,12 +48,15 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Ensure Android GPS & Internet permissions
+      - name: Ensure Android GPS, Internet permissions & Back Gesture compatibility
         working-directory: frontend
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           if ! grep -q "ACCESS_FINE_LOCATION" "$MANIFEST"; then
             sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />|' "$MANIFEST"
+          fi
+          if ! grep -q "enableOnBackInvokedCallback" "$MANIFEST"; then
+            sed -i 's|<application|<application android:enableOnBackInvokedCallback="false"|' "$MANIFEST"
           fi
 
       - name: Build Debug APK

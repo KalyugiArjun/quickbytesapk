@@ -138,44 +138,72 @@ function App() {
 
   // Handle Android hardware / gesture Back button in Capacitor APK
   useEffect(() => {
-    const capApp = window.Capacitor?.Plugins?.App;
-    if (!capApp || typeof capApp.addListener !== 'function') return undefined;
-
     let listenerHandle = null;
+    let pollTimer = null;
+    let stopped = false;
     const rootPaths = new Set(['/', '/login', '/vendor/dashboard', '/admin/dashboard']);
 
-    Promise.resolve(
-      capApp.addListener('backButton', ({ canGoBack }) => {
-        // 1. Close any open modal or cart drawer first
-        const openCloseBtn = document.querySelector(
-          '.qb-modal__close, .zcart-close, [data-close-overlay="true"]'
-        );
-        if (openCloseBtn) {
-          openCloseBtn.click();
-          return;
-        }
+    const handleBack = (capApp, { canGoBack } = {}) => {
+      // 1. Close any open modal or cart drawer first
+      const openCloseBtn = document.querySelector(
+        '.qb-modal__close, .zcart-close, [data-close-overlay="true"]'
+      );
+      if (openCloseBtn) {
+        openCloseBtn.click();
+        return;
+      }
 
-        // 2. Navigate back inside React Router when not on a root screen
-        const currentPath = pathnameRef.current;
-        if (!rootPaths.has(currentPath) && (canGoBack || window.history.length > 1)) {
+      // 2. Navigate back inside React Router when not on a root screen
+      const currentPath = pathnameRef.current;
+      if (!rootPaths.has(currentPath)) {
+        if (canGoBack || window.history.length > 1) {
           navigate(-1);
-          return;
-        }
-
-        // 3. Double-tap Back within 2s on root screen to exit APK
-        const now = Date.now();
-        if (now - lastBackPressRef.current < 2000) {
-          capApp.exitApp?.();
         } else {
-          lastBackPressRef.current = now;
-          showToast('Press back again to exit TheQuickBites', 'info');
+          navigate('/', { replace: true });
         }
-      })
-    ).then((handle) => {
-      listenerHandle = handle;
-    });
+        return;
+      }
+
+      // 3. Double-tap Back within 2s on root screen to exit APK
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 2000) {
+        capApp?.exitApp?.();
+      } else {
+        lastBackPressRef.current = now;
+        showToast('Press back again to exit TheQuickBites', 'info');
+      }
+    };
+
+    const attachCapacitorBack = () => {
+      const cap = window.Capacitor;
+      const capApp = cap?.Plugins?.App || cap?.registerPlugin?.('App');
+      if (!capApp || typeof capApp.addListener !== 'function') return false;
+
+      Promise.resolve(
+        capApp.addListener('backButton', (info) => handleBack(capApp, info))
+      ).then((handle) => {
+        if (stopped) {
+          handle?.remove?.();
+        } else {
+          listenerHandle = handle;
+        }
+      });
+      return true;
+    };
+
+    if (!attachCapacitorBack()) {
+      let attempts = 0;
+      pollTimer = setInterval(() => {
+        attempts += 1;
+        if (attachCapacitorBack() || attempts >= 20) {
+          clearInterval(pollTimer);
+        }
+      }, 250);
+    }
 
     return () => {
+      stopped = true;
+      if (pollTimer) clearInterval(pollTimer);
       if (listenerHandle && typeof listenerHandle.remove === 'function') {
         listenerHandle.remove();
       }
