@@ -24,6 +24,7 @@ import Button from '../../components/common/Button';
 import RestaurantCard from '../../components/common/RestaurantCard';
 import { Skeleton } from '../../components/common/Skeleton';
 import { useToast } from '../../context/ToastContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { compressImageFile } from '../../utils/imageCompress';
 
 const CUISINE_PRESETS = [
@@ -53,44 +54,46 @@ const HOURS_PRESETS = [
 
 const VendorRestaurantSettings = () => {
   const { showToast } = useToast();
+  const { t } = useLanguage();
   const navigate = useNavigate();
 
   const bannerInputRef = useRef(null);
   const logoInputRef = useRef(null);
 
-  const [loading, setLoading] = useState(true);
+  const cachedRest = api.getCached('/restaurants/vendor/me')?.restaurant;
+  const [loading, setLoading] = useState(() => !cachedRest);
   const [saving, setSaving] = useState(false);
   const [locating, setLocating] = useState(false);
-  const [restaurantMeta, setRestaurantMeta] = useState(null);
+  const [restaurantMeta, setRestaurantMeta] = useState(() => cachedRest || null);
 
   // Storefront & HomePage Dynamic Fields
-  const [name, setName] = useState('');
-  const [tagline, setTagline] = useState('');
-  const [description, setDescription] = useState('');
-  const [cuisines, setCuisines] = useState('');
-  const [street, setStreet] = useState('');
-  const [city, setCity] = useState('');
-  const [stateName, setStateName] = useState('');
-  const [zipCode, setZipCode] = useState('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [bannerImage, setBannerImage] = useState('');
-  const [logo, setLogo] = useState('');
-  const [deliveryFee, setDeliveryFee] = useState('15');
-  const [minOrderValue, setMinOrderValue] = useState('49');
-  const [deliveryTimeMinutes, setDeliveryTimeMinutes] = useState('10');
-  const [distanceKm, setDistanceKm] = useState('0.5');
-  const [latitude, setLatitude] = useState('');
-  const [longitude, setLongitude] = useState('');
-  const [offerText, setOfferText] = useState('');
-  const [openingHours, setOpeningHours] = useState('09:00 AM - 10:30 PM');
-  const [announcement, setAnnouncement] = useState('');
-  const [upiId, setUpiId] = useState('');
-  const [supportsSelfPickup, setSupportsSelfPickup] = useState(true);
-  const [hygieneVerified, setHygieneVerified] = useState(true);
-  const [isPureVeg, setIsPureVeg] = useState(false);
-  const [isOpen, setIsOpen] = useState(true);
-  const [isFeatured, setIsFeatured] = useState(true);
+  const [name, setName] = useState(() => cachedRest?.name || '');
+  const [tagline, setTagline] = useState(() => cachedRest?.tagline || '');
+  const [description, setDescription] = useState(() => cachedRest?.description || '');
+  const [cuisines, setCuisines] = useState(() => (cachedRest?.cuisineType ? cachedRest.cuisineType.join(', ') : ''));
+  const [street, setStreet] = useState(() => cachedRest?.address?.street || '');
+  const [city, setCity] = useState(() => cachedRest?.address?.city || '');
+  const [stateName, setStateName] = useState(() => cachedRest?.address?.state || '');
+  const [zipCode, setZipCode] = useState(() => cachedRest?.address?.zipCode || '');
+  const [phone, setPhone] = useState(() => cachedRest?.phone || '');
+  const [email, setEmail] = useState(() => cachedRest?.email || '');
+  const [bannerImage, setBannerImage] = useState(() => cachedRest?.bannerImage || '');
+  const [logo, setLogo] = useState(() => cachedRest?.logo || '');
+  const [deliveryFee, setDeliveryFee] = useState(() => String(cachedRest?.deliveryFee ?? 15));
+  const [minOrderValue, setMinOrderValue] = useState(() => String(cachedRest?.minOrderValue ?? 49));
+  const [deliveryTimeMinutes, setDeliveryTimeMinutes] = useState(() => String(cachedRest?.deliveryTimeMinutes ?? 10));
+  const [distanceKm, setDistanceKm] = useState(() => String(cachedRest?.distanceKm ?? 0.5));
+  const [latitude, setLatitude] = useState(() => (cachedRest?.latitude != null ? String(cachedRest.latitude) : ''));
+  const [longitude, setLongitude] = useState(() => (cachedRest?.longitude != null ? String(cachedRest.longitude) : ''));
+  const [offerText, setOfferText] = useState(() => cachedRest?.offerText || '');
+  const [openingHours, setOpeningHours] = useState(() => cachedRest?.openingHours || '09:00 AM - 10:30 PM');
+  const [announcement, setAnnouncement] = useState(() => cachedRest?.announcement || '');
+  const [upiId, setUpiId] = useState(() => cachedRest?.upiId || '');
+  const [supportsSelfPickup, setSupportsSelfPickup] = useState(() => cachedRest?.supportsSelfPickup !== false);
+  const [hygieneVerified, setHygieneVerified] = useState(() => cachedRest?.hygieneVerified !== false);
+  const [isPureVeg, setIsPureVeg] = useState(() => Boolean(cachedRest?.isPureVeg));
+  const [isOpen, setIsOpen] = useState(() => cachedRest?.isOpen !== false);
+  const [isFeatured, setIsFeatured] = useState(() => cachedRest?.isFeatured !== false);
 
   useEffect(() => {
     const fetchProfile = async () => {
@@ -344,10 +347,10 @@ const VendorRestaurantSettings = () => {
           <ChevronLeft size={20} />
         </button>
         <h1 className="zprof-mobile-title">
-          Stall <span className="zprof-title-accent">Manager</span>
+          {t('stallManager')}
         </h1>
         <span className={`zsubpage-count-pill ${isOpen ? '' : 'zvendor-pill-closed'}`}>
-          {isOpen ? 'OPEN' : 'OFF'}
+          {isOpen ? t('open') : t('off')}
         </span>
       </div>
 
@@ -356,8 +359,8 @@ const VendorRestaurantSettings = () => {
         <section className="zvendor-section-card">
           <div className="zvendor-section-head">
             <div>
-              <h3>Live HomePage Preview</h3>
-              <p>Photo, offer, distance, time aur price yahan badalte hi HomePage par dikhega</p>
+              <h3>{t('livePreview')}</h3>
+              <p>{t('liveSettingsPreviewSub')}</p>
             </div>
           </div>
           <div className="zvendor-preview-wrap">
@@ -369,12 +372,12 @@ const VendorRestaurantSettings = () => {
         <section className="zvendor-section-card">
           <div className="zvendor-head-title">
             <Camera size={18} color="#FF8A00" />
-            <h3>Stall &amp; Owner Photos</h3>
+            <h3>{t('stallOwnerPhotos')}</h3>
           </div>
 
           <div className="zvendor-photo-grid">
             <div className="zvendor-photo-box">
-              <label className="qb-field__label">HomePage Banner Photo</label>
+              <label className="qb-field__label">{t('homeBannerPhoto')}</label>
               <div className="zvendor-banner-preview">
                 <img
                   src={bannerImage || '/vendors/vendor-1.jpg'}
@@ -388,20 +391,20 @@ const VendorRestaurantSettings = () => {
                   className="zvendor-upload-btn"
                   onClick={() => bannerInputRef.current?.click()}
                 >
-                  <Camera size={14} /> Upload Photo
+                  <Camera size={14} /> {t('uploadPhoto')}
                 </button>
               </div>
               <input
                 type="text"
                 value={bannerImage}
                 onChange={(e) => setBannerImage(e.target.value)}
-                placeholder="Or paste banner photo URL..."
+                placeholder={t('pastePhotoUrl')}
                 className="qb-field__input qb-field__input--plain"
               />
             </div>
 
             <div className="zvendor-photo-box">
-              <label className="qb-field__label">Stall / Vendor Profile Photo</label>
+              <label className="qb-field__label">{t('stallProfilePhoto')}</label>
               <div className="zvendor-logo-row">
                 <img
                   src={logo || '/vendors/vendor-1.jpg'}
@@ -419,16 +422,16 @@ const VendorRestaurantSettings = () => {
                     icon={Camera}
                     onClick={() => logoInputRef.current?.click()}
                   >
-                    Upload Stall Photo
+                    {t('uploadStallPhoto')}
                   </Button>
-                  <small>Square 1:1 photo works best</small>
+                  <small>{t('squarePhotoHint')}</small>
                 </div>
               </div>
               <input
                 type="text"
                 value={logo}
                 onChange={(e) => setLogo(e.target.value)}
-                placeholder="Or paste logo photo URL..."
+                placeholder={t('pastePhotoUrl')}
                 className="qb-field__input qb-field__input--plain"
               />
             </div>
@@ -439,12 +442,12 @@ const VendorRestaurantSettings = () => {
         <section className="zvendor-section-card">
           <div className="zvendor-head-title">
             <IndianRupee size={18} color="#123524" />
-            <h3>Paisa, Distance, Time &amp; Offer Badge</h3>
+            <h3>{t('pricingDistanceOffer')}</h3>
           </div>
 
           <div className="zvendor-grid-2">
             <div className="qb-field">
-              <label className="qb-field__label">Delivery Fee (₹) — 0 for FREE</label>
+              <label className="qb-field__label">{t('deliveryFeeLabel')}</label>
               <input
                 type="number"
                 step="any"
@@ -456,7 +459,7 @@ const VendorRestaurantSettings = () => {
             </div>
 
             <div className="qb-field">
-              <label className="qb-field__label">Min Order Value (₹)</label>
+              <label className="qb-field__label">{t('minOrderValue')}</label>
               <input
                 type="number"
                 step="any"
@@ -469,7 +472,7 @@ const VendorRestaurantSettings = () => {
 
             <div className="qb-field">
               <label className="qb-field__label">
-                <Clock size={13} /> Delivery Time (mins)
+                <Clock size={13} /> {t('deliveryTimeLabel')}
               </label>
               <input
                 type="number"
@@ -532,7 +535,7 @@ const VendorRestaurantSettings = () => {
 
           <div className="qb-field">
             <label className="qb-field__label">
-              <Tag size={13} /> HomePage Offer Badge Text
+              <Tag size={13} /> {t('offerBadgeLabel')}
             </label>
             <input
               type="text"
@@ -557,7 +560,7 @@ const VendorRestaurantSettings = () => {
 
           <div className="qb-field">
             <label className="qb-field__label">
-              <Clock size={13} /> Stall Opening &amp; Closing Timing
+              <Clock size={13} /> {t('openingHoursLabel')}
             </label>
             <input
               type="text"
@@ -582,7 +585,7 @@ const VendorRestaurantSettings = () => {
 
           <div className="qb-field">
             <label className="qb-field__label">
-              <Megaphone size={13} /> Customer Notice / Live Announcement (Optional)
+              <Megaphone size={13} /> {t('announcementLabel')}
             </label>
             <input
               type="text"
@@ -601,9 +604,9 @@ const VendorRestaurantSettings = () => {
             >
               <div>
                 <strong>
-                  <Power size={14} /> Stall Status ({isOpen ? 'Open & Taking Orders' : 'Closed'})
+                  <Power size={14} /> {t('stallStatusLabel')} ({isOpen ? t('open') : t('closed')})
                 </strong>
-                <small>Closed karne par HomePage par &quot;Currently Closed&quot; badge dikhega</small>
+                <small>{isOpen ? t('stallStatusOpenSub') : t('stallStatusClosedSub')}</small>
               </div>
               <span className={`zprof-switch ${isOpen ? 'zprof-switch--on' : ''}`}>
                 <span className="zprof-switch__thumb" />
@@ -617,9 +620,9 @@ const VendorRestaurantSettings = () => {
             >
               <div>
                 <strong>
-                  <Leaf size={14} /> 100% Pure Vegetarian Stall
+                  <Leaf size={14} /> {t('pureVegStallLabel')}
                 </strong>
-                <small>HomePage &amp; VEG filter me Green Pure Veg badge show hoga</small>
+                <small>{t('pureVegStallSub')}</small>
               </div>
               <span className={`zprof-switch ${isPureVeg ? 'zprof-switch--on' : ''}`}>
                 <span className="zprof-switch__thumb" />
@@ -633,9 +636,9 @@ const VendorRestaurantSettings = () => {
             >
               <div>
                 <strong>
-                  <Sparkles size={14} /> Show in HomePage Spotlight Carousel
+                  <Sparkles size={14} /> {t('featuredStallLabel')}
                 </strong>
-                <small>Featured karne par aapka stall top spotlight banner me aayega</small>
+                <small>{t('featuredStallSub')}</small>
               </div>
               <span className={`zprof-switch ${isFeatured ? 'zprof-switch--on' : ''}`}>
                 <span className="zprof-switch__thumb" />
@@ -649,9 +652,9 @@ const VendorRestaurantSettings = () => {
             >
               <div>
                 <strong>
-                  <Store size={14} /> Allow Self Pickup (Thele Se ₹0)
+                  <Store size={14} /> {t('selfPickupLabel')}
                 </strong>
-                <small>Customers stall se khud packed order le ja sakte hain</small>
+                <small>{t('selfPickupSub')}</small>
               </div>
               <span className={`zprof-switch ${supportsSelfPickup ? 'zprof-switch--on' : ''}`}>
                 <span className="zprof-switch__thumb" />
@@ -665,9 +668,9 @@ const VendorRestaurantSettings = () => {
             >
               <div>
                 <strong>
-                  <ShieldCheck size={14} /> Hygiene &amp; Fresh Batch Guarantee
+                  <ShieldCheck size={14} /> {t('hygieneLabel')}
                 </strong>
-                <small>Customer ko aapke stall par Hygiene badge dikhega</small>
+                <small>{t('hygieneSub')}</small>
               </div>
               <span className={`zprof-switch ${hygieneVerified ? 'zprof-switch--on' : ''}`}>
                 <span className="zprof-switch__thumb" />
@@ -681,7 +684,7 @@ const VendorRestaurantSettings = () => {
           <div className="zvendor-section-head">
             <div className="zvendor-head-title">
               <Store size={18} color="#123524" />
-              <h3>Stall Details, Location &amp; Payout UPI</h3>
+              <h3>{t('stallDetailsLocation')}</h3>
             </div>
 
             <button
@@ -691,13 +694,13 @@ const VendorRestaurantSettings = () => {
               disabled={locating}
             >
               {locating ? <Loader2 size={13} className="qb-spin" /> : <Navigation size={13} />}
-              <span>{locating ? 'Detecting...' : 'Detect GPS'}</span>
+              <span>{locating ? t('detecting') : t('detectGps')}</span>
             </button>
           </div>
 
           <div className="zpartner-row-2">
             <div className="qb-field">
-              <label className="qb-field__label">GPS Latitude</label>
+              <label className="qb-field__label">{t('gpsLatitude')}</label>
               <input
                 type="number"
                 step="any"
@@ -710,7 +713,7 @@ const VendorRestaurantSettings = () => {
               />
             </div>
             <div className="qb-field">
-              <label className="qb-field__label">GPS Longitude</label>
+              <label className="qb-field__label">{t('gpsLongitude')}</label>
               <input
                 type="number"
                 step="any"
@@ -725,7 +728,7 @@ const VendorRestaurantSettings = () => {
           </div>
 
           <div className="qb-field">
-            <label className="qb-field__label">Stall / Thela Name *</label>
+            <label className="qb-field__label">{t('stallName')} *</label>
             <input
               type="text"
               required
@@ -736,7 +739,7 @@ const VendorRestaurantSettings = () => {
           </div>
 
           <div className="qb-field">
-            <label className="qb-field__label">Tagline / Specialty Pitch</label>
+            <label className="qb-field__label">{t('taglineLabel')}</label>
             <input
               type="text"
               value={tagline}
@@ -747,7 +750,7 @@ const VendorRestaurantSettings = () => {
           </div>
 
           <div className="qb-field">
-            <label className="qb-field__label">About Your Stall</label>
+            <label className="qb-field__label">{t('aboutStall')}</label>
             <textarea
               rows={3}
               value={description}
@@ -757,7 +760,7 @@ const VendorRestaurantSettings = () => {
           </div>
 
           <div className="qb-field">
-            <label className="qb-field__label">Categories Served (Tap chips or type)</label>
+            <label className="qb-field__label">{t('categoriesServed')}</label>
             <input
               type="text"
               value={cuisines}
@@ -785,7 +788,7 @@ const VendorRestaurantSettings = () => {
 
           <div className="qb-field">
             <label className="qb-field__label">
-              <MapPin size={13} /> Stall Street / Chauraha / Landmark
+              <MapPin size={13} /> {t('streetLandmark')}
             </label>
             <input
               type="text"
@@ -797,7 +800,7 @@ const VendorRestaurantSettings = () => {
 
           <div className="zpartner-row-2">
             <div className="qb-field">
-              <label className="qb-field__label">City</label>
+              <label className="qb-field__label">{t('city')}</label>
               <input
                 type="text"
                 value={city}
@@ -806,7 +809,7 @@ const VendorRestaurantSettings = () => {
               />
             </div>
             <div className="qb-field">
-              <label className="qb-field__label">PIN Code</label>
+              <label className="qb-field__label">{t('pinCode')}</label>
               <input
                 type="text"
                 value={zipCode}
@@ -818,7 +821,7 @@ const VendorRestaurantSettings = () => {
 
           <div className="zpartner-row-2">
             <div className="qb-field">
-              <label className="qb-field__label">State</label>
+              <label className="qb-field__label">{t('state')}</label>
               <input
                 type="text"
                 value={stateName}
@@ -827,7 +830,7 @@ const VendorRestaurantSettings = () => {
               />
             </div>
             <div className="qb-field">
-              <label className="qb-field__label">Contact Phone</label>
+              <label className="qb-field__label">{t('contactPhone')}</label>
               <input
                 type="tel"
                 value={phone}
@@ -839,7 +842,7 @@ const VendorRestaurantSettings = () => {
 
           <div className="qb-field">
             <label className="qb-field__label">
-              <Wallet size={13} /> Payout UPI ID (Auto-fills in Earnings Withdraw)
+              <Wallet size={13} /> {t('payoutUpiLabel')}
             </label>
             <input
               type="text"
@@ -859,7 +862,7 @@ const VendorRestaurantSettings = () => {
           loading={saving}
           icon={CheckCircle2}
         >
-          Save &amp; Publish Live to HomePage
+          {t('savePublishLive')}
         </Button>
       </form>
     </div>

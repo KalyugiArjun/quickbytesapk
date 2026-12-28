@@ -8,30 +8,32 @@ import Modal from '../../components/common/Modal';
 import { Skeleton } from '../../components/common/Skeleton';
 import { useToast } from '../../context/ToastContext';
 import { useLiveOrders } from '../../context/LiveOrderContext';
+import { useLanguage } from '../../context/LanguageContext';
 
 const STATUS_TABS = [
-  { key: 'all', label: 'All' },
-  { key: 'placed', label: 'New' },
-  { key: 'confirmed', label: 'Confirmed' },
-  { key: 'preparing', label: 'Preparing' },
-  { key: 'ready', label: 'Ready' },
-  { key: 'out_for_delivery', label: 'Dispatched' },
-  { key: 'delivered', label: 'Delivered' },
-  { key: 'cancelled', label: 'Cancelled' }
+  { key: 'all', labelKey: 'all' },
+  { key: 'placed', labelKey: 'statusNew' },
+  { key: 'confirmed', labelKey: 'statusConfirmed' },
+  { key: 'preparing', labelKey: 'statusPreparing' },
+  { key: 'ready', labelKey: 'statusReady' },
+  { key: 'out_for_delivery', labelKey: 'statusDispatched' },
+  { key: 'delivered', labelKey: 'statusDelivered' },
+  { key: 'cancelled', labelKey: 'statusCancelled' }
 ];
 
 const VendorOrderManagement = () => {
   const { showToast } = useToast();
+  const { t } = useLanguage();
   const { handleAcceptAndPrepare, handleRejectOrder } = useLiveOrders() || {};
   const navigate = useNavigate();
-  const [orders, setOrders] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [orders, setOrders] = useState(() => api.getCached('/orders/vendor/orders')?.orders || []);
+  const [loading, setLoading] = useState(() => !api.getCached('/orders/vendor/orders'));
   const [activeTab, setActiveTab] = useState('all');
   const [selectedOrder, setSelectedOrder] = useState(null);
 
-  const fetchOrders = async () => {
+  const fetchOrders = async (forceRefresh = false) => {
     try {
-      const res = await api.get('/orders/vendor/orders');
+      const res = await api.get('/orders/vendor/orders', forceRefresh ? { forceRefresh: true } : undefined);
       if (res.data?.success) {
         setOrders(res.data.orders || []);
       }
@@ -44,7 +46,7 @@ const VendorOrderManagement = () => {
 
   useEffect(() => {
     fetchOrders();
-    const onLiveUpdate = () => fetchOrders();
+    const onLiveUpdate = () => fetchOrders(true);
     window.addEventListener('tqb:order-update', onLiveUpdate);
     return () => window.removeEventListener('tqb:order-update', onLiveUpdate);
   }, []);
@@ -83,7 +85,7 @@ const VendorOrderManagement = () => {
           <ChevronLeft size={20} />
         </button>
         <h1 className="zprof-mobile-title">
-          Order <span className="zprof-title-accent">Pipeline</span>
+          {t('orderPipeline')}
         </h1>
         <span className="zsubpage-count-pill">{orders.length}</span>
       </div>
@@ -98,7 +100,7 @@ const VendorOrderManagement = () => {
               onClick={() => setActiveTab(tab.key)}
               className={`zsubpage-tab ${activeTab === tab.key ? 'zsubpage-tab--active' : ''}`}
             >
-              {tab.label}
+              {t(tab.labelKey)}
             </button>
           ))}
         </div>
@@ -114,9 +116,9 @@ const VendorOrderManagement = () => {
             <div className="zsub-empty-card__icon">
               <ShoppingBag size={28} />
             </div>
-            <h3 className="zsub-empty-card__title">No orders in this filter</h3>
+            <h3 className="zsub-empty-card__title">{t('noOrdersFilter')}</h3>
             <p className="zsub-empty-card__desc">
-              Customer orders matching this stage will appear here automatically.
+              {t('noOrdersFilterSub')}
             </p>
           </div>
         ) : (
@@ -154,14 +156,14 @@ const VendorOrderManagement = () => {
                         size="sm"
                         onClick={() => handleRejectOrder && handleRejectOrder(order)}
                       >
-                        Reject
+                        {t('reject')}
                       </Button>
                       <Button
                         variant="primary"
                         size="sm"
                         onClick={() => handleAcceptAndPrepare && handleAcceptAndPrepare(order)}
                       >
-                        Accept
+                        {t('accept')}
                       </Button>
                     </div>
                   ) : (
@@ -170,13 +172,13 @@ const VendorOrderManagement = () => {
                       onChange={(e) => handleUpdateStatus(order._id, e.target.value)}
                       className="zvendor-status-select"
                     >
-                      <option value="placed">Placed</option>
-                      <option value="confirmed">Confirmed</option>
-                      <option value="preparing">Preparing</option>
-                      <option value="ready">Ready</option>
-                      <option value="out_for_delivery">Out for Delivery</option>
-                      <option value="delivered">Delivered</option>
-                      <option value="cancelled">Cancelled</option>
+                      <option value="placed">{t('statusPlaced')}</option>
+                      <option value="confirmed">{t('statusConfirmed')}</option>
+                      <option value="preparing">{t('statusPreparing')}</option>
+                      <option value="ready">{t('statusReady')}</option>
+                      <option value="out_for_delivery">{t('statusOutForDelivery')}</option>
+                      <option value="delivered">{t('statusDelivered')}</option>
+                      <option value="cancelled">{t('statusCancelled')}</option>
                     </select>
                   )}
 
@@ -186,7 +188,7 @@ const VendorOrderManagement = () => {
                     icon={Eye}
                     onClick={() => setSelectedOrder(order)}
                   >
-                    Details
+                    {t('details')}
                   </Button>
                 </div>
               </div>
@@ -204,14 +206,14 @@ const VendorOrderManagement = () => {
         {selectedOrder && (
           <div className="zprof-modal-form">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span className="qb-field__label" style={{ margin: 0 }}>Status</span>
+              <span className="qb-field__label" style={{ margin: 0 }}>{t('status')}</span>
               <Badge variant={selectedOrder.orderStatus}>
                 {selectedOrder.orderStatus.replace('_', ' ')}
               </Badge>
             </div>
 
             <div className="zvendor-modal-box">
-              <strong className="zvendor-modal-heading">Items Ordered</strong>
+              <strong className="zvendor-modal-heading">{t('itemsOrdered')}</strong>
               {selectedOrder.items.map((item, idx) => (
                 <div key={idx} className="ztrack-bill__row">
                   <span>
@@ -221,14 +223,14 @@ const VendorOrderManagement = () => {
                 </div>
               ))}
               <div className="ztrack-bill__total">
-                <span>Total ({selectedOrder.paymentMethod})</span>
+                <span>{t('toPay')} ({selectedOrder.paymentMethod})</span>
                 <strong>{formatCur(selectedOrder.totalAmount)}</strong>
               </div>
             </div>
 
             <div className="zvendor-modal-box">
               <strong className="zvendor-modal-heading">
-                <MapPin size={14} /> Delivery / Pickup Address
+                <MapPin size={14} /> {t('deliveryPickupAddr')}
               </strong>
               <p className="zprof-addr-line">
                 {[

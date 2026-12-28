@@ -8,10 +8,12 @@ import BottomNav from '../../components/common/BottomNav';
 import { Skeleton } from '../../components/common/Skeleton';
 import { useCart } from '../../context/CartContext';
 import { useToast } from '../../context/ToastContext';
+import { useLanguage } from '../../context/LanguageContext';
 
 const CustomerOrdersPage = () => {
-  const [orders, setOrders] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { t } = useLanguage();
+  const [orders, setOrders] = useState(() => api.getCached('/orders/my-orders')?.orders || []);
+  const [loading, setLoading] = useState(() => !api.getCached('/orders/my-orders'));
   const [filterTab, setFilterTab] = useState('all'); // 'all' | 'active' | 'delivered'
   const { addToCart, setIsCartOpen } = useCart();
   const { showToast } = useToast();
@@ -102,7 +104,7 @@ const CustomerOrdersPage = () => {
           <ChevronLeft size={20} />
         </button>
         <h1 className="zprof-mobile-title">
-          Your <span className="zprof-title-accent">Orders</span>
+          {t('yourOrders')}
         </h1>
         <span className="zsubpage-count-pill">{orders.length}</span>
       </div>
@@ -115,11 +117,11 @@ const CustomerOrdersPage = () => {
               <ReceiptText size={16} />
             </span>
             <div className="zsub-banner__text">
-              <strong>Live Tracking &amp; Past Orders</strong>
+              <strong>{t('liveTrackingPast')}</strong>
               <span>
                 {activeCount > 0
-                  ? `${activeCount} active ${activeCount === 1 ? 'order' : 'orders'} in progress`
-                  : `${deliveredCount} completed street-food deliveries`}
+                  ? `${activeCount} ${t('active')}`
+                  : `${deliveredCount} ${t('delivered')}`}
               </span>
             </div>
             <span className="zsub-banner__badge">{orders.length}</span>
@@ -129,9 +131,9 @@ const CustomerOrdersPage = () => {
         {/* Segmented Pill Tabs */}
         <div className="zsubpage-tabs">
           {[
-            { id: 'all', label: `All (${orders.length})` },
-            { id: 'active', label: `Active (${activeCount})` },
-            { id: 'delivered', label: `Delivered (${deliveredCount})` }
+            { id: 'all', label: `${t('all')} (${orders.length})` },
+            { id: 'active', label: `${t('active')} (${activeCount})` },
+            { id: 'delivered', label: `${t('statusDelivered')} (${deliveredCount})` }
           ].map((tab) => (
             <button
               key={tab.id}
@@ -156,13 +158,13 @@ const CustomerOrdersPage = () => {
               <ShoppingBag size={28} />
             </div>
             <h3 className="zsub-empty-card__title">
-              {filterTab === 'all' ? 'No orders yet' : `No ${filterTab} orders`}
+              {t('noOrdersYet')}
             </h3>
             <p className="zsub-empty-card__desc">
-              Explore verified local street-food stalls and place your first order!
+              {t('noOrdersSub')}
             </p>
             <Button variant="primary" size="md" onClick={() => navigate('/restaurants')}>
-              Explore Vendors
+              {t('exploreVendors')}
             </Button>
           </div>
         ) : (
@@ -218,11 +220,11 @@ const CustomerOrdersPage = () => {
                       onClick={() => handleReorder(order)}
                       icon={RotateCcw}
                     >
-                      Reorder
+                      {t('reorder')}
                     </Button>
                     <Link to={`/orders/${order._id}`}>
                       <Button variant="primary" size="sm" icon={ArrowRight}>
-                        Track
+                        {t('track')}
                       </Button>
                     </Link>
                   </div>

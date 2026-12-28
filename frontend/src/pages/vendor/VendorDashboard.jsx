@@ -42,11 +42,11 @@ const VendorDashboard = () => {
   const { handleAcceptAndPrepare, handleRejectOrder } = useLiveOrders() || {};
   const navigate = useNavigate();
 
-  const [analytics, setAnalytics] = useState(null);
-  const [restaurant, setRestaurant] = useState(null);
-  const [orders, setOrders] = useState([]);
-  const [coupons, setCoupons] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [analytics, setAnalytics] = useState(() => api.getCached('/analytics/vendor'));
+  const [restaurant, setRestaurant] = useState(() => api.getCached('/restaurants/vendor/me')?.restaurant || null);
+  const [orders, setOrders] = useState(() => api.getCached('/orders/vendor/orders')?.orders || []);
+  const [coupons, setCoupons] = useState(() => api.getCached('/coupons/vendor/my')?.coupons || []);
+  const [loading, setLoading] = useState(() => !api.getCached('/restaurants/vendor/me'));
   const [refreshing, setRefreshing] = useState(false);
   const [togglingField, setTogglingField] = useState('');
 
@@ -60,12 +60,13 @@ const VendorDashboard = () => {
 
   const fetchDashboardData = useCallback(async (isManual = false) => {
     if (isManual) setRefreshing(true);
+    const reqCfg = isManual ? { forceRefresh: true } : undefined;
     try {
       const [resAnalytics, resRest, resOrders, resCoupons] = await Promise.all([
-        api.get('/analytics/vendor'),
-        api.get('/restaurants/vendor/me'),
-        api.get('/orders/vendor/orders'),
-        api.get('/coupons/vendor/my')
+        api.get('/analytics/vendor', reqCfg),
+        api.get('/restaurants/vendor/me', reqCfg),
+        api.get('/orders/vendor/orders', reqCfg),
+        api.get('/coupons/vendor/my', reqCfg)
       ]);
 
       if (resAnalytics.data?.success) setAnalytics(resAnalytics.data);
@@ -84,7 +85,7 @@ const VendorDashboard = () => {
     fetchDashboardData();
     const onLiveUpdate = () => fetchDashboardData(false);
     window.addEventListener('tqb:order-update', onLiveUpdate);
-    const timer = setInterval(() => fetchDashboardData(false), 12000);
+    const timer = setInterval(() => fetchDashboardData(false), 30000);
     return () => {
       clearInterval(timer);
       window.removeEventListener('tqb:order-update', onLiveUpdate);

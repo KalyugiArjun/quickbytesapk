@@ -168,6 +168,7 @@ export const AuthProvider = ({ children }) => {
   const logout = () => {
     localStorage.removeItem('quickbite_token');
     localStorage.removeItem('quickbite_user');
+    api.clearCache();
     setToken(null);
     setUser(null);
     setRestaurant(null);

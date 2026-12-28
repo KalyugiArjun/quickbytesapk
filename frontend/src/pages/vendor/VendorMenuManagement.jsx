@@ -16,6 +16,7 @@ import Modal from '../../components/common/Modal';
 import { DietaryBadge } from '../../components/common/Badge';
 import { Skeleton } from '../../components/common/Skeleton';
 import { useToast } from '../../context/ToastContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { compressImageFile } from '../../utils/imageCompress';
 
 const CATEGORY_PRESETS = [
@@ -31,11 +32,16 @@ const CATEGORY_PRESETS = [
 
 const VendorMenuManagement = () => {
   const { showToast } = useToast();
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
 
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const cachedRest = api.getCached('/restaurants/vendor/me')?.restaurant;
+  const cachedMenu = cachedRest?._id
+    ? api.getCached(`/menu/restaurant/${cachedRest._id}?includeUnavailable=true`)
+    : null;
+  const [items, setItems] = useState(() => cachedMenu?.items || []);
+  const [loading, setLoading] = useState(() => !cachedMenu);
   const [searchTerm, setSearchTerm] = useState('');
   const [stockFilter, setStockFilter] = useState('all');
 
@@ -64,11 +70,20 @@ const VendorMenuManagement = () => {
   const [newAddonName, setNewAddonName] = useState('');
   const [newAddonPrice, setNewAddonPrice] = useState('');
 
-  const fetchMenu = async () => {
+  const fetchMenu = async (forceRefresh = false) => {
     try {
-      const resRest = await api.get('/restaurants/vendor/me');
+      const cfg = forceRefresh ? { forceRefresh: true } : undefined;
+      const knownRestId = api.getCached('/restaurants/vendor/me')?.restaurant?._id;
+      if (knownRestId && !forceRefresh) {
+        const resMenu = await api.get(`/menu/restaurant/${knownRestId}?includeUnavailable=true`);
+        if (resMenu.data?.success) {
+          setItems(resMenu.data.items || []);
+        }
+        return;
+      }
+      const resRest = await api.get('/restaurants/vendor/me', cfg);
       if (resRest.data?.success && resRest.data.restaurant) {
-        const resMenu = await api.get(`/menu/restaurant/${resRest.data.restaurant._id}?includeUnavailable=true`);
+        const resMenu = await api.get(`/menu/restaurant/${resRest.data.restaurant._id}?includeUnavailable=true`, cfg);
         if (resMenu.data?.success) {
           setItems(resMenu.data.items || []);
         }
@@ -258,13 +273,13 @@ const VendorMenuManagement = () => {
           <ChevronLeft size={20} />
         </button>
         <h1 className="zprof-mobile-title">
-          Menu <span className="zprof-title-accent">Catalog</span>
+          {t('menuCatalog')}
         </h1>
         <button
           type="button"
           className="zvendor-add-circle-btn"
           onClick={openAddModal}
-          aria-label="Add new dish"
+          aria-label={t('addNewDish')}
         >
           <Plus size={18} />
         </button>
@@ -277,24 +292,24 @@ const VendorMenuManagement = () => {
             <Search size={16} color="#5C625E" />
             <input
               type="text"
-              placeholder="Search your dishes or category..."
+              placeholder={t('searchDishesPlaceholder')}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
           </div>
 
           <Button variant="primary" size="sm" icon={Plus} onClick={openAddModal}>
-            Add New Dish
+            {t('addNewDish')}
           </Button>
         </div>
 
         {/* Stock & Bestseller Filter Pills */}
         <div className="zsubpage-tabs">
           {[
-            { key: 'all', label: `All (${items.length})` },
-            { key: 'in_stock', label: 'In Stock' },
-            { key: 'out_of_stock', label: 'Out of Stock' },
-            { key: 'bestseller', label: 'Bestsellers' }
+            { key: 'all', label: `${t('all')} (${items.length})` },
+            { key: 'in_stock', label: t('inStock') },
+            { key: 'out_of_stock', label: t('outOfStock') },
+            { key: 'bestseller', label: t('bestsellers') }
           ].map((tab) => (
             <button
               key={tab.key}
@@ -318,13 +333,12 @@ const VendorMenuManagement = () => {
             <div className="zsub-empty-card__icon">
               <UtensilsCrossed size={28} />
             </div>
-            <h3 className="zsub-empty-card__title">No dishes added yet</h3>
+            <h3 className="zsub-empty-card__title">{t('noDishesYet')}</h3>
             <p className="zsub-empty-card__desc">
-              Apne stall ki dishes photo, price aur prep time ke saath add karein — yeh seedha
-              Customer HomePage par dikhengi!
+              {t('noDishesSub')}
             </p>
             <Button variant="primary" icon={Plus} onClick={openAddModal}>
-              Add First Dish
+              {t('addFirstDish')}
             </Button>
           </div>
         ) : (
@@ -349,7 +363,7 @@ const VendorMenuManagement = () => {
                     <DietaryBadge isVeg={dish.isVeg} />
                   </div>
                   {!dish.isAvailable && (
-                    <span className="zvendor-dish-out-badge">OUT OF STOCK</span>
+                    <span className="zvendor-dish-out-badge">{t('outOfStock').toUpperCase()}</span>
                   )}
                 </div>
 
@@ -365,7 +379,7 @@ const VendorMenuManagement = () => {
                   </div>
 
                   <small className="zvendor-dish-meta">
-                    {dish.categoryName || 'Chef Special'} • {dish.preparationTime || 10} min
+                    {dish.categoryName || 'Chef Special'} • {dish.preparationTime || 10} {t('min')}
                   </small>
 
                   <p className="zvendor-dish-desc">{dish.description}</p>
@@ -378,7 +392,7 @@ const VendorMenuManagement = () => {
                         dish.isAvailable ? 'zvendor-stock-btn--in' : 'zvendor-stock-btn--out'
                       }`}
                     >
-                      {dish.isAvailable ? 'In Stock' : 'Out of Stock'}
+                      {dish.isAvailable ? t('inStock') : t('outOfStock')}
                     </button>
 
                     <div style={{ display: 'flex', gap: '8px' }}>
@@ -411,11 +425,11 @@ const VendorMenuManagement = () => {
       <Modal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title={editingItem ? 'Edit Dish' : 'Add Dish to Stall'}
+        title={editingItem ? t('editDish') : t('addDishToStall')}
       >
         <form onSubmit={handleSaveItem} className="zprof-modal-form">
           <div className="qb-field">
-            <label className="qb-field__label">Dish Photo</label>
+            <label className="qb-field__label">{t('dishPhoto')}</label>
             <div className="zvendor-logo-row">
               <img
                 src={
@@ -433,22 +447,22 @@ const VendorMenuManagement = () => {
                   icon={Camera}
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  Upload Dish Photo
+                  {t('uploadDishPhoto')}
                 </Button>
-                <small>Camera ya gallery se photo chunein</small>
+                <small>{t('uploadPhotoHint')}</small>
               </div>
             </div>
             <input
               type="text"
               value={image}
               onChange={(e) => setImage(e.target.value)}
-              placeholder="Or paste photo URL..."
+              placeholder={t('pastePhotoUrl')}
               className="qb-field__input qb-field__input--plain"
             />
           </div>
 
           <div className="qb-field">
-            <label className="qb-field__label">Dish Name *</label>
+            <label className="qb-field__label">{t('dishName')} *</label>
             <input
               type="text"
               required
@@ -460,7 +474,7 @@ const VendorMenuManagement = () => {
           </div>
 
           <div className="qb-field">
-            <label className="qb-field__label">Description *</label>
+            <label className="qb-field__label">{t('description')} *</label>
             <textarea
               rows={2}
               required
@@ -473,7 +487,7 @@ const VendorMenuManagement = () => {
 
           <div className="zpartner-row-2">
             <div className="qb-field">
-              <label className="qb-field__label">Original Price (₹) *</label>
+              <label className="qb-field__label">{t('originalPrice')} *</label>
               <input
                 type="number"
                 required
@@ -485,7 +499,7 @@ const VendorMenuManagement = () => {
               />
             </div>
             <div className="qb-field">
-              <label className="qb-field__label">Offer Price (₹)</label>
+              <label className="qb-field__label">{t('offerPrice')}</label>
               <input
                 type="number"
                 min={1}
@@ -499,7 +513,7 @@ const VendorMenuManagement = () => {
 
           <div className="zpartner-row-2">
             <div className="qb-field">
-              <label className="qb-field__label">Category</label>
+              <label className="qb-field__label">{t('category')}</label>
               <select
                 value={categoryName}
                 onChange={(e) => setCategoryName(e.target.value)}
@@ -513,7 +527,7 @@ const VendorMenuManagement = () => {
               </select>
             </div>
             <div className="qb-field">
-              <label className="qb-field__label">Quantity / Portion Size</label>
+              <label className="qb-field__label">{t('portionSize')}</label>
               <input
                 type="text"
                 value={portionSize}
@@ -526,7 +540,7 @@ const VendorMenuManagement = () => {
 
           <div className="zpartner-row-2">
             <div className="qb-field">
-              <label className="qb-field__label">Prep Time (mins)</label>
+              <label className="qb-field__label">{t('prepTimeMins')}</label>
               <input
                 type="number"
                 min={1}
@@ -536,7 +550,7 @@ const VendorMenuManagement = () => {
               />
             </div>
             <div className="qb-field">
-              <label className="qb-field__label">Spice Level</label>
+              <label className="qb-field__label">{t('spiceLevel')}</label>
               <select
                 value={spicyLevel}
                 onChange={(e) => setSpicyLevel(e.target.value)}
@@ -553,7 +567,7 @@ const VendorMenuManagement = () => {
 
           {/* Dynamic Add-ons Editor */}
           <div className="zvendor-modal-box">
-            <strong className="zvendor-modal-heading">Extra Add-ons (Optional)</strong>
+            <strong className="zvendor-modal-heading">{t('extraAddOns')}</strong>
             {addOns.map((a, idx) => (
               <div key={idx} className="ztrack-bill__row" style={{ alignItems: 'center' }}>
                 <span>
@@ -585,7 +599,7 @@ const VendorMenuManagement = () => {
                 style={{ maxWidth: '72px' }}
               />
               <Button type="button" variant="outline" size="sm" onClick={handleAddAddon}>
-                Add
+                {t('add')}
               </Button>
             </div>
           </div>
@@ -597,7 +611,7 @@ const VendorMenuManagement = () => {
                 checked={isVeg}
                 onChange={(e) => setIsVeg(e.target.checked)}
               />
-              Pure Veg Dish
+              {t('pureVegDish')}
             </label>
 
             <label className="zvendor-check-label">
@@ -606,13 +620,13 @@ const VendorMenuManagement = () => {
                 checked={isBestseller}
                 onChange={(e) => setIsBestseller(e.target.checked)}
               />
-              Mark Bestseller
+              {t('markBestseller')}
             </label>
           </div>
 
           <div className="zvendor-modal-sticky-footer">
             <Button variant="primary" type="submit" fullWidth loading={saving}>
-              {editingItem ? 'Save Dish Updates' : 'Publish Dish Live'}
+              {editingItem ? t('saveDishUpdates') : t('publishDishLive')}
             </Button>
           </div>
         </form>
@@ -622,12 +636,12 @@ const VendorMenuManagement = () => {
       <Modal
         isOpen={!!deleteTarget}
         onClose={() => !deleting && setDeleteTarget(null)}
-        title="Delete this dish?"
+        title={t('deleteDishTitle')}
         maxWidth="390px"
       >
         <div className="zprof-modal-form">
           <p className="zprof-modal-muted">
-            Are you sure you want to remove <strong>{deleteTarget?.name}</strong> from your stall menu?
+            {t('deleteDishConfirm')} (<strong>{deleteTarget?.name}</strong>)
           </p>
           <div className="qb-replace-modal__actions">
             <Button
@@ -636,7 +650,7 @@ const VendorMenuManagement = () => {
               disabled={deleting}
               onClick={() => setDeleteTarget(null)}
             >
-              Keep
+              {t('keep')}
             </Button>
             <Button
               variant="danger"
@@ -644,7 +658,7 @@ const VendorMenuManagement = () => {
               loading={deleting}
               onClick={handleConfirmDelete}
             >
-              Delete
+              {t('delete')}
             </Button>
           </div>
         </div>

@@ -7,24 +7,34 @@ import Badge from '../../components/common/Badge';
 import Modal from '../../components/common/Modal';
 import { Skeleton } from '../../components/common/Skeleton';
 import { useToast } from '../../context/ToastContext';
+import { useLanguage } from '../../context/LanguageContext';
 
 const VendorEarnings = () => {
   const { showToast } = useToast();
+  const { t } = useLanguage();
   const navigate = useNavigate();
 
-  const [loading, setLoading] = useState(true);
-  const [stats, setStats] = useState({
-    totalRevenue: 0,
-    commissionRate: 10,
-    commissionPaid: 0,
-    netEarnings: 0,
-    withdrawnAmount: 0,
-    availableBalance: 0
-  });
-  const [payouts, setPayouts] = useState([]);
+  const cachedAnalytics = api.getCached('/analytics/vendor');
+  const cachedRest = api.getCached('/restaurants/vendor/me')?.restaurant;
+  const [loading, setLoading] = useState(() => !cachedAnalytics);
+  const [stats, setStats] = useState(() =>
+    cachedAnalytics?.stats || {
+      totalRevenue: 0,
+      commissionRate: 10,
+      commissionPaid: 0,
+      netEarnings: 0,
+      withdrawnAmount: 0,
+      availableBalance: 0
+    }
+  );
+  const [payouts, setPayouts] = useState(() => cachedAnalytics?.payouts || []);
   const [isPayoutModalOpen, setIsPayoutModalOpen] = useState(false);
-  const [payoutAmount, setPayoutAmount] = useState('');
-  const [accountLabel, setAccountLabel] = useState('UPI / Bank Account');
+  const [payoutAmount, setPayoutAmount] = useState(() =>
+    cachedAnalytics?.stats?.availableBalance
+      ? String(Math.floor(cachedAnalytics.stats.availableBalance))
+      : ''
+  );
+  const [accountLabel, setAccountLabel] = useState(() => cachedRest?.upiId || 'UPI / Bank Account');
   const [requesting, setRequesting] = useState(false);
 
   const loadEarnings = async () => {
@@ -92,7 +102,7 @@ const VendorEarnings = () => {
           <ChevronLeft size={20} />
         </button>
         <h1 className="zprof-mobile-title">
-          Merchant <span className="zprof-title-accent">Earnings</span>
+          {t('merchantEarnings')}
         </h1>
         <Button
           variant="primary"
@@ -100,7 +110,7 @@ const VendorEarnings = () => {
           onClick={() => setIsPayoutModalOpen(true)}
           disabled={(stats.availableBalance || 0) <= 0}
         >
-          Withdraw
+          {t('withdraw')}
         </Button>
       </div>
 
@@ -111,8 +121,8 @@ const VendorEarnings = () => {
               <Wallet size={17} />
             </span>
             <div className="zsub-banner__text">
-              <strong>Available Payout Balance: {formatCur(stats.availableBalance)}</strong>
-              <span>Live MongoDB settlements from your delivered orders</span>
+              <strong>{t('availablePayoutBalance')}: {formatCur(stats.availableBalance)}</strong>
+              <span>{t('liveSettlementsSub')}</span>
             </div>
           </div>
         </section>
@@ -123,31 +133,31 @@ const VendorEarnings = () => {
           <>
             <section className="zvendor-kpi-grid">
               <div className="zvendor-kpi-card">
-                <span className="zvendor-kpi-label">Available to Withdraw</span>
+                <span className="zvendor-kpi-label">{t('availableToWithdraw')}</span>
                 <strong className="zvendor-kpi-value" style={{ color: '#16A34A' }}>
                   {formatCur(stats.availableBalance)}
                 </strong>
-                <small>After {stats.commissionRate || 10}% platform fee</small>
+                <small>{t('afterPlatformFee').replace('{rate}', String(stats.commissionRate || 10))}</small>
               </div>
 
               <div className="zvendor-kpi-card">
-                <span className="zvendor-kpi-label">Gross Delivered Sales</span>
+                <span className="zvendor-kpi-label">{t('grossDeliveredSales')}</span>
                 <strong className="zvendor-kpi-value">{formatCur(stats.totalRevenue)}</strong>
-                <small>{stats.completedOrdersCount || 0} completed orders</small>
+                <small>{stats.completedOrdersCount || 0} {t('completedOrders')}</small>
               </div>
 
               <div className="zvendor-kpi-card">
-                <span className="zvendor-kpi-label">Total Settled</span>
+                <span className="zvendor-kpi-label">{t('totalSettled')}</span>
                 <strong className="zvendor-kpi-value">{formatCur(stats.withdrawnAmount)}</strong>
-                <small>{payouts.length} payouts transferred</small>
+                <small>{payouts.length} {t('payoutsTransferred')}</small>
               </div>
 
               <div className="zvendor-kpi-card">
-                <span className="zvendor-kpi-label">Platform Fee ({stats.commissionRate || 10}%)</span>
+                <span className="zvendor-kpi-label">{t('platformFee')} ({stats.commissionRate || 10}%)</span>
                 <strong className="zvendor-kpi-value" style={{ color: '#FF8A00' }}>
                   {formatCur(stats.commissionPaid)}
                 </strong>
-                <small>Delivery &amp; app infrastructure</small>
+                <small>{t('platformFeeSub')}</small>
               </div>
             </section>
 
@@ -155,7 +165,7 @@ const VendorEarnings = () => {
               <div className="zvendor-section-head">
                 <div className="zvendor-head-title">
                   <Sparkles size={17} color="#FF8A00" />
-                  <h3>Payout History ({payouts.length})</h3>
+                  <h3>{t('payoutHistory')} ({payouts.length})</h3>
                 </div>
                 <Button
                   variant="primary"
@@ -164,13 +174,13 @@ const VendorEarnings = () => {
                   onClick={() => setIsPayoutModalOpen(true)}
                   disabled={(stats.availableBalance || 0) <= 0}
                 >
-                  Withdraw Funds
+                  {t('withdrawFunds')}
                 </Button>
               </div>
 
               {payouts.length === 0 ? (
                 <div className="zvendor-empty-inline">
-                  Abhi koi payout withdraw nahi hua hai. Delivered orders complete hote hi aap yahan se balance withdraw kar sakte hain.
+                  {t('noPayoutsYet')}
                 </div>
               ) : (
                 <div className="zvendor-top-dishes">
@@ -200,15 +210,15 @@ const VendorEarnings = () => {
       <Modal
         isOpen={isPayoutModalOpen}
         onClose={() => setIsPayoutModalOpen(false)}
-        title="Withdraw Stall Earnings"
+        title={t('withdrawStallEarnings')}
       >
         <form onSubmit={handleRequestPayout} className="zprof-modal-form">
           <p className="zprof-modal-muted">
-            Available balance: <strong>{formatCur(stats.availableBalance)}</strong>
+            {t('availablePayoutBalance')}: <strong>{formatCur(stats.availableBalance)}</strong>
           </p>
 
           <div className="qb-field">
-            <label className="qb-field__label">Amount (₹)</label>
+            <label className="qb-field__label">{t('amountRupee')}</label>
             <input
               type="number"
               required
@@ -221,7 +231,7 @@ const VendorEarnings = () => {
           </div>
 
           <div className="qb-field">
-            <label className="qb-field__label">UPI ID / Bank Account</label>
+            <label className="qb-field__label">{t('upiOrBank')}</label>
             <input
               type="text"
               required
@@ -239,7 +249,7 @@ const VendorEarnings = () => {
             loading={requesting}
             icon={CheckCircle2}
           >
-            Confirm Withdrawal
+            {t('confirmWithdrawal')}
           </Button>
         </form>
       </Modal>

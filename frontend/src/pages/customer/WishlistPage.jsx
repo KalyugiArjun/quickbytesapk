@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Heart, Store, ChevronLeft, Sparkles } from 'lucide-react';
 import { useWishlist } from '../../context/WishlistContext';
+import { useLanguage } from '../../context/LanguageContext';
 import FoodCard from '../../components/common/FoodCard';
 import FoodDetailModal from '../../components/common/FoodDetailModal';
 import RestaurantCard from '../../components/common/RestaurantCard';
@@ -10,6 +11,7 @@ import Button from '../../components/common/Button';
 
 const WishlistPage = () => {
   const { favouriteDishes, favouriteRestaurants } = useWishlist();
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('dishes');
   const [selectedDish, setSelectedDish] = useState(null);
@@ -52,7 +54,7 @@ const WishlistPage = () => {
           <ChevronLeft size={20} />
         </button>
         <h1 className="zprof-mobile-title">
-          Saved <span className="zprof-title-accent">Favourites</span>
+          {t('savedFavourites')}
         </h1>
         <span className="zsubpage-count-pill">{totalSaved}</span>
       </div>
@@ -65,9 +67,9 @@ const WishlistPage = () => {
               <Sparkles size={16} />
             </span>
             <div className="zsub-banner__text">
-              <strong>Your Saved Street Cravings</strong>
+              <strong>{t('yourSavedCravings')}</strong>
               <span>
-                {favouriteDishes.length} dishes • {favouriteRestaurants.length} local vendors saved
+                {favouriteDishes.length} {t('dishes')} • {favouriteRestaurants.length} {t('saved')}
               </span>
             </div>
             <span className="zsub-banner__badge">{totalSaved}</span>
@@ -81,14 +83,14 @@ const WishlistPage = () => {
             className={`zsubpage-tab ${activeTab === 'dishes' ? 'zsubpage-tab--active' : ''}`}
             onClick={() => setActiveTab('dishes')}
           >
-            Dishes ({favouriteDishes.length})
+            {t('dishes')} ({favouriteDishes.length})
           </button>
           <button
             type="button"
             className={`zsubpage-tab ${activeTab === 'restaurants' ? 'zsubpage-tab--active' : ''}`}
             onClick={() => setActiveTab('restaurants')}
           >
-            Vendors ({favouriteRestaurants.length})
+            {t('kitchen')} ({favouriteRestaurants.length})
           </button>
         </div>
 
@@ -99,12 +101,12 @@ const WishlistPage = () => {
                 <div className="zsub-empty-card__icon">
                   <Heart size={28} />
                 </div>
-                <h3 className="zsub-empty-card__title">No saved dishes yet</h3>
+                <h3 className="zsub-empty-card__title">{t('noSavedDishes')}</h3>
                 <p className="zsub-empty-card__desc">
-                  Tap the heart icon on any street dish to save it here for 1-tap ordering.
+                  {t('noSavedDishesSub')}
                 </p>
                 <Button variant="primary" size="md" onClick={() => navigate('/')}>
-                  Explore Menu
+                  {t('exploreMenu')}
                 </Button>
               </div>
             ) : (
@@ -132,12 +134,12 @@ const WishlistPage = () => {
                 <div className="zsub-empty-card__icon">
                   <Store size={28} />
                 </div>
-                <h3 className="zsub-empty-card__title">No saved vendors</h3>
+                <h3 className="zsub-empty-card__title">{t('noSavedVendors')}</h3>
                 <p className="zsub-empty-card__desc">
-                  Save your favourite local stalls and redi corners to reorder anytime.
+                  {t('noSavedVendorsSub')}
                 </p>
                 <Button variant="primary" size="md" onClick={() => navigate('/restaurants')}>
-                  Discover Vendors
+                  {t('discoverVendors')}
                 </Button>
               </div>
             ) : (

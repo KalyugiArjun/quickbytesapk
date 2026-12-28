@@ -80,12 +80,35 @@ const HomePage = () => {
   const { showToast } = useToast();
   const { t } = useLanguage();
 
-  const [restaurants, setRestaurants] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [dishes, setDishes] = useState([]);
-  const [offers, setOffers] = useState([]);
-  const [siteConfig, setSiteConfig] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const restParamsInit = new URLSearchParams();
+  if (coordinates?.lat != null && coordinates?.lng != null) {
+    restParamsInit.set('lat', String(coordinates.lat));
+    restParamsInit.set('lng', String(coordinates.lng));
+    restParamsInit.set('radiusKm', String(radiusKm || 15));
+  }
+  const restUrlInit = restParamsInit.toString() ? `/restaurants?${restParamsInit.toString()}` : '/restaurants';
+  const cachedRestInit = api.getCached(restUrlInit);
+  const cachedCatInit = api.getCached('/categories');
+  const cachedMenuInit = api.getCached('/menu?homeOnly=true');
+  const cachedCouponsInit = api.getCached('/coupons');
+  const cachedConfigInit = api.getCached('/admin/site-config');
+
+  const [restaurants, setRestaurants] = useState(() => cachedRestInit?.data || []);
+  const [categories, setCategories] = useState(() => cachedCatInit?.categories || []);
+  const [dishes, setDishes] = useState(() => (cachedMenuInit?.items || []).map(normalizeDish));
+  const [offers, setOffers] = useState(() =>
+    (cachedCouponsInit?.coupons || []).map((c) => ({
+      code: c.code,
+      badge: c.title || 'Featured Deal',
+      title:
+        c.discountType === 'percentage'
+          ? `${c.discountValue}% OFF up to ₹${c.maxDiscount || 150}`
+          : `Flat ₹${c.discountValue} OFF`,
+      subtitle: c.description || (c.minOrderValue ? `Min order ₹${c.minOrderValue}` : '')
+    }))
+  );
+  const [siteConfig, setSiteConfig] = useState(() => cachedConfigInit?.config || null);
+  const [loading, setLoading] = useState(() => !(cachedRestInit && cachedCatInit && cachedMenuInit));
   const [activeOrder, setActiveOrder] = useState(null);
   const [pastOrders, setPastOrders] = useState([]);
   const [recentDishes, setRecentDishes] = useState([]);
@@ -184,7 +207,6 @@ const HomePage = () => {
   // Load A-to-Z data directly from Backend REST APIs (MongoDB)
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
 
     const restParams = new URLSearchParams();
     if (coordinates?.lat != null && coordinates?.lng != null) {
@@ -193,6 +215,9 @@ const HomePage = () => {
       restParams.set('radiusKm', String(radiusKm || 15));
     }
     const restUrl = restParams.toString() ? `/restaurants?${restParams.toString()}` : '/restaurants';
+    if (!api.getCached(restUrl)) {
+      setLoading(true);
+    }
 
     Promise.all([
       api.get(restUrl),
@@ -754,7 +779,7 @@ const HomePage = () => {
           <div className="home-section__header">
             <div>
               <span className="home-moment-kicker">{getMealMomentLabel()}</span>
-              <h2 className="home-section__title">What are you craving?</h2>
+              <h2 className="home-section__title">{t('whatCraving')}</h2>
             </div>
             {selectedCategory && (
               <button
@@ -762,7 +787,7 @@ const HomePage = () => {
                 className="home-clear-btn"
                 onClick={() => setSelectedCategory(null)}
               >
-                Clear
+                {t('clear')}
               </button>
             )}
           </div>
@@ -802,7 +827,7 @@ const HomePage = () => {
         {offers.length > 0 && (
           <section className="home-section home-reveal">
             <div className="home-section__header">
-              <h2 className="home-section__title">Deals for you</h2>
+              <h2 className="home-section__title">{t('dealsForYou')}</h2>
             </div>
             <div className="home-offers-row home-stagger-grid">
               {offers.map((offer) => (
@@ -821,7 +846,7 @@ const HomePage = () => {
                     <div className="home-offer-card__sub">{offer.subtitle}</div>
                   </div>
                   <span className="home-offer-card__action">
-                    {copiedCode === offer.code ? 'Copied' : 'Copy'}
+                    {copiedCode === offer.code ? t('copied') : t('copy')}
                   </span>
                 </button>
               ))}
@@ -837,7 +862,7 @@ const HomePage = () => {
             onClick={() => setFastDeliveryOnly(!fastDeliveryOnly)}
           >
             <Clock size={12} />
-            <span>Under 10 min</span>
+            <span>{t('under10Min')}</span>
           </button>
 
           <button
@@ -846,7 +871,7 @@ const HomePage = () => {
             onClick={() => setTopRatedOnly(!topRatedOnly)}
           >
             <Star size={12} />
-            <span>4.8+ Rated</span>
+            <span>{t('topRated')}</span>
           </button>
 
           <button
@@ -854,7 +879,7 @@ const HomePage = () => {
             className={`home-filter-chip ${under200Only ? 'home-filter-chip--active' : ''}`}
             onClick={() => setUnder200Only(!under200Only)}
           >
-            <span>Under ₹200</span>
+            <span>{t('under200')}</span>
           </button>
 
           <select
@@ -863,15 +888,15 @@ const HomePage = () => {
             onChange={(e) => setSortBy(e.target.value)}
             aria-label="Sort vendors and dishes"
           >
-            <option value="recommended">Recommended</option>
-            <option value="fastest">Fastest delivery</option>
-            <option value="rating">Highest rated</option>
-            <option value="priceAsc">Dish price: Low to High</option>
+            <option value="recommended">{t('recommended')}</option>
+            <option value="fastest">{t('fastestDelivery')}</option>
+            <option value="rating">{t('highestRated')}</option>
+            <option value="priceAsc">{t('priceLowHigh')}</option>
           </select>
 
           {hasActiveFilters && (
             <button type="button" className="home-clear-btn" onClick={clearAllFilters}>
-              Reset
+              {t('reset')}
             </button>
           )}
         </div>
@@ -880,22 +905,22 @@ const HomePage = () => {
         {isAuthenticated && !hideOrderAgain && pastOrders.length > 0 && (
           <section className="home-section home-section--band home-reveal">
             <div className="home-section__header">
-              <h2 className="home-section__title">Order Again</h2>
+              <h2 className="home-section__title">{t('orderAgain')}</h2>
               <div className="home-section__actions">
                 <button
                   type="button"
                   className="home-clear-btn"
                   onClick={() => navigate('/orders')}
                 >
-                  All orders
+                  {t('allOrders')}
                 </button>
                 <button
                   type="button"
                   className="home-clear-btn"
                   onClick={handleHideOrderAgain}
-                  aria-label="Hide Order Again"
+                  aria-label={t('hide')}
                 >
-                  Hide
+                  {t('hide')}
                 </button>
               </div>
             </div>
@@ -923,7 +948,7 @@ const HomePage = () => {
                       onClick={() => handleReorderOrder(order)}
                     >
                       <RotateCcw size={13} />
-                      <span>Reorder</span>
+                      <span>{t('reorder')}</span>
                     </button>
                   </div>
                 </div>
@@ -936,14 +961,14 @@ const HomePage = () => {
         {recentDishes.length > 0 && (
           <section className="home-section home-reveal">
             <div className="home-section__header">
-              <h2 className="home-section__title">Recently Viewed</h2>
+              <h2 className="home-section__title">{t('recentlyViewed')}</h2>
               <button
                 type="button"
                 className="home-clear-btn"
                 onClick={handleClearRecentDishes}
-                aria-label="Clear Recently Viewed"
+                aria-label={t('clear')}
               >
-                Clear
+                {t('clear')}
               </button>
             </div>
             <div className="home-recent-row home-stagger-grid">
@@ -980,14 +1005,14 @@ const HomePage = () => {
         <section className="home-section home-reveal">
           <div className="home-section__header">
             <h2 className="home-section__title">
-              {selectedCategory ? `${selectedCategory} Dishes` : 'Curated Dishes'}
+              {selectedCategory ? `${selectedCategory} ${t('dishes')}` : t('curatedDishes')}
             </h2>
             <button
               type="button"
               className="home-clear-btn"
               onClick={() => navigate('/search')}
             >
-              See all
+              {t('seeAll')}
             </button>
           </div>
 
@@ -999,7 +1024,7 @@ const HomePage = () => {
                 className={`home-dish-tab ${dishTab === tab.id ? 'home-dish-tab--active' : ''}`}
                 onClick={() => setDishTab(tab.id)}
               >
-                {tab.label}
+                {t(tab.id === 'budget' ? 'under99' : tab.id === 'quick' ? 'quickBites' : tab.id, tab.label)}
               </button>
             ))}
           </div>
@@ -1086,8 +1111,8 @@ const HomePage = () => {
                 <Clock size={18} />
               </span>
               <div>
-                <div className="home-trust-title">Fast delivery</div>
-                <div className="home-trust-sub">10 min average arrival</div>
+                <div className="home-trust-title">{t('fastDelivery')}</div>
+                <div className="home-trust-sub">{t('fastDeliverySub')}</div>
               </div>
             </div>
 
@@ -1096,8 +1121,8 @@ const HomePage = () => {
                 <ShieldCheck size={18} />
               </span>
               <div>
-                <div className="home-trust-title">Verified kitchens</div>
-                <div className="home-trust-sub">Hygiene checked daily</div>
+                <div className="home-trust-title">{t('verifiedKitchens')}</div>
+                <div className="home-trust-sub">{t('verifiedKitchensSub')}</div>
               </div>
             </div>
 
@@ -1106,8 +1131,8 @@ const HomePage = () => {
                 <UtensilsCrossed size={18} />
               </span>
               <div>
-                <div className="home-trust-title">Freshly cooked</div>
-                <div className="home-trust-sub">Prepared to order</div>
+                <div className="home-trust-title">{t('freshlyCooked')}</div>
+                <div className="home-trust-sub">{t('freshlyCookedSub')}</div>
               </div>
             </div>
           </div>
@@ -1143,7 +1168,7 @@ const HomePage = () => {
               <div className="home-cart-bar__actions">
                 <span className="home-cart-bar__cta">
                   <ShoppingBag size={16} />
-                  <span>View Cart</span>
+                  <span>{t('viewCart')}</span>
                   <ChevronRight size={16} />
                 </span>
                 <button

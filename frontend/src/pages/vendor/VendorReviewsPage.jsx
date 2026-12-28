@@ -6,22 +6,35 @@ import Button from '../../components/common/Button';
 import Modal from '../../components/common/Modal';
 import { Skeleton } from '../../components/common/Skeleton';
 import { useToast } from '../../context/ToastContext';
+import { useLanguage } from '../../context/LanguageContext';
 
 const VendorReviewsPage = () => {
   const { showToast } = useToast();
+  const { t } = useLanguage();
   const navigate = useNavigate();
 
-  const [reviews, setReviews] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const cachedRest = api.getCached('/restaurants/vendor/me')?.restaurant;
+  const cachedRev = cachedRest?._id ? api.getCached(`/reviews/restaurant/${cachedRest._id}`) : null;
+  const [reviews, setReviews] = useState(() => cachedRev?.reviews || []);
+  const [loading, setLoading] = useState(() => !cachedRev);
   const [selectedReview, setSelectedReview] = useState(null);
   const [replyText, setReplyText] = useState('');
   const [submittingReply, setSubmittingReply] = useState(false);
 
-  const fetchReviews = async () => {
+  const fetchReviews = async (forceRefresh = false) => {
     try {
-      const resRest = await api.get('/restaurants/vendor/me');
+      const cfg = forceRefresh ? { forceRefresh: true } : undefined;
+      const knownRestId = api.getCached('/restaurants/vendor/me')?.restaurant?._id;
+      if (knownRestId && !forceRefresh) {
+        const resRev = await api.get(`/reviews/restaurant/${knownRestId}`);
+        if (resRev.data?.success) {
+          setReviews(resRev.data.reviews || []);
+        }
+        return;
+      }
+      const resRest = await api.get('/restaurants/vendor/me', cfg);
       if (resRest.data?.success && resRest.data.restaurant) {
-        const resRev = await api.get(`/reviews/restaurant/${resRest.data.restaurant._id}`);
+        const resRev = await api.get(`/reviews/restaurant/${resRest.data.restaurant._id}`, cfg);
         if (resRev.data?.success) {
           setReviews(resRev.data.reviews || []);
         }
@@ -71,7 +84,7 @@ const VendorReviewsPage = () => {
           <ChevronLeft size={20} />
         </button>
         <h1 className="zprof-mobile-title">
-          Customer <span className="zprof-title-accent">Reviews</span>
+          {t('customerReviews')}
         </h1>
         <span className="zsubpage-count-pill">{reviews.length}</span>
       </div>
@@ -88,9 +101,9 @@ const VendorReviewsPage = () => {
             <div className="zsub-empty-card__icon">
               <Star size={28} />
             </div>
-            <h3 className="zsub-empty-card__title">No customer reviews yet</h3>
+            <h3 className="zsub-empty-card__title">{t('noReviewsYet')}</h3>
             <p className="zsub-empty-card__desc">
-              Customer reviews and dish ratings will appear here once guests review your stall.
+              {t('noReviewsSub')}
             </p>
           </div>
         ) : (
@@ -123,7 +136,7 @@ const VendorReviewsPage = () => {
 
                 {rev.vendorReply?.comment ? (
                   <div className="zvendor-reply-box">
-                    <strong>Your Reply:</strong>
+                    <strong>{t('yourReply')}:</strong>
                     <span>{rev.vendorReply.comment}</span>
                   </div>
                 ) : (
@@ -137,7 +150,7 @@ const VendorReviewsPage = () => {
                     }}
                     style={{ alignSelf: 'flex-start' }}
                   >
-                    Reply to Customer
+                    {t('replyToCustomer')}
                   </Button>
                 )}
               </div>
@@ -149,14 +162,14 @@ const VendorReviewsPage = () => {
       <Modal
         isOpen={!!selectedReview}
         onClose={() => setSelectedReview(null)}
-        title={`Reply to ${selectedReview?.customerName}`}
+        title={`${t('replyToCustomer')}: ${selectedReview?.customerName}`}
       >
         <form onSubmit={handleSendReply} className="zprof-modal-form">
           <p className="zprof-modal-muted" style={{ fontStyle: 'italic' }}>
             &quot;{selectedReview?.comment}&quot;
           </p>
           <div className="qb-field">
-            <label className="qb-field__label">Your Response</label>
+            <label className="qb-field__label">{t('yourResponse')}</label>
             <textarea
               rows={4}
               required
@@ -168,7 +181,7 @@ const VendorReviewsPage = () => {
           </div>
 
           <Button variant="primary" type="submit" fullWidth loading={submittingReply} icon={Send}>
-            Post Reply
+            {t('postReply')}
           </Button>
         </form>
       </Modal>

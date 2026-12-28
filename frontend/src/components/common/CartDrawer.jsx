@@ -12,10 +12,12 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
+import { useLanguage } from '../../context/LanguageContext';
 import api from '../../services/api';
 import Button from './Button';
 
 const CartDrawer = () => {
+  const { t } = useLanguage();
   const {
     items,
     restaurant,
@@ -104,12 +106,12 @@ const CartDrawer = () => {
           </button>
 
           <h1 className="zprof-mobile-title">
-            Your <span className="zprof-title-accent">Cart</span>
+            {t('yourCart')}
           </h1>
 
           {items.length > 0 ? (
             <button type="button" className="zcart-clear-btn" onClick={clearCart}>
-              Clear
+              {t('clear')}
             </button>
           ) : (
             <span className="zsubpage-count-pill">{itemCount}</span>
@@ -157,9 +159,9 @@ const CartDrawer = () => {
               <div className="zsub-empty-card__icon">
                 <ShoppingBag size={28} />
               </div>
-              <h3 className="zsub-empty-card__title">Your cart is empty</h3>
+              <h3 className="zsub-empty-card__title">{t('cartEmpty')}</h3>
               <p className="zsub-empty-card__desc">
-                Looks like you haven&apos;t added any street-food items yet. Explore verified local stalls nearby!
+                {t('cartEmptySub')}
               </p>
               <Button
                 variant="primary"
@@ -169,7 +171,7 @@ const CartDrawer = () => {
                   navigate('/restaurants');
                 }}
               >
-                Explore Vendors
+                {t('exploreVendors')}
               </Button>
             </div>
           ) : (
@@ -234,22 +236,22 @@ const CartDrawer = () => {
               <div className="zcart-coupon-box">
                 <div className="zcart-coupon-box__head">
                   <Tag size={14} color="#FF8A00" />
-                  <span>Apply Promo Code</span>
+                  <span>{t('applyPromoCode')}</span>
                 </div>
 
                 {coupon ? (
                   <div className="zcart-coupon-applied">
                     <div>
                       <strong>{coupon.code}</strong>
-                      <span>Saving {formatCur(discount)} on this order</span>
+                      <span>Saving {formatCur(discount)}</span>
                     </div>
                     <button
                       type="button"
                       className="zcart-coupon-remove"
                       onClick={removeCoupon}
-                      aria-label="Remove coupon"
+                      aria-label={t('remove')}
                     >
-                      <X size={14} /> Remove
+                      <X size={14} /> {t('remove')}
                     </button>
                   </div>
                 ) : (
@@ -259,7 +261,7 @@ const CartDrawer = () => {
                         type="text"
                         value={couponInput}
                         onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                        placeholder="Enter promo code"
+                        placeholder={t('enterPromoCode')}
                         className="zcart-coupon-input"
                       />
                       <button
@@ -267,7 +269,7 @@ const CartDrawer = () => {
                         disabled={applyingCoupon || !couponInput.trim()}
                         className="zcart-coupon-apply-btn"
                       >
-                        {applyingCoupon ? '...' : 'Apply'}
+                        {applyingCoupon ? '...' : t('apply')}
                       </button>
                     </form>
 
@@ -299,28 +301,28 @@ const CartDrawer = () => {
           <div className="zcart-footer">
             <div className="zcart-bill-card">
               <div className="zcart-bill-row">
-                <span>Item Total</span>
+                <span>{t('itemTotal')}</span>
                 <strong>{formatCur(subtotal)}</strong>
               </div>
               <div className="zcart-bill-row">
-                <span>Extra &amp; Hidden Charges</span>
+                <span>{t('extraCharges')}</span>
                 <strong>₹0</strong>
               </div>
               {discount > 0 && (
                 <div className="zcart-bill-row zcart-bill-row--discount">
-                  <span>Promo Discount ({coupon?.code})</span>
+                  <span>{t('promoDiscount')} ({coupon?.code})</span>
                   <strong>-{formatCur(discount)}</strong>
                 </div>
               )}
               <div className="zcart-bill-divider" />
               <div className="zcart-bill-total">
-                <span>To Pay</span>
+                <span>{t('toPay')}</span>
                 <strong>{formatCur(total)}</strong>
               </div>
             </div>
 
             <button type="button" className="zcart-checkout-btn" onClick={handleProceedToCheckout}>
-              <span>Proceed to Checkout • {formatCur(total)}</span>
+              <span>{t('proceedToCheckout')} • {formatCur(total)}</span>
               <ArrowRight size={17} />
             </button>
           </div>

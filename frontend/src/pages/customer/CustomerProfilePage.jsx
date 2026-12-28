@@ -35,6 +35,8 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useWishlist } from '../../context/WishlistContext';
+import { useLanguage } from '../../context/LanguageContext';
+import LanguageSwitcher from '../../components/common/LanguageSwitcher';
 import Modal from '../../components/common/Modal';
 import Button from '../../components/common/Button';
 import BottomNav from '../../components/common/BottomNav';
@@ -68,13 +70,14 @@ const CustomerProfilePage = () => {
   const { user, setUser, updateProfile, logout } = useAuth();
   const { showToast } = useToast();
   const { favouriteDishes, favouriteRestaurants } = useWishlist();
+  const { t } = useLanguage();
   const navigate = useNavigate();
 
   const fileInputRef = useRef(null);
   const [avatarError, setAvatarError] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const [ordersCount, setOrdersCount] = useState(0);
-  const [coupons, setCoupons] = useState([]);
+  const [ordersCount, setOrdersCount] = useState(() => api.getCached('/orders/my-orders')?.orders?.length || 0);
+  const [coupons, setCoupons] = useState(() => api.getCached('/coupons')?.coupons || []);
   const [copiedCode, setCopiedCode] = useState(null);
 
   // Modals
@@ -444,17 +447,20 @@ const CustomerProfilePage = () => {
           <ChevronLeft size={20} />
         </button>
         <h1 className="zprof-mobile-title">
-          Your <span className="zprof-title-accent">Account</span>
+          {t('yourAccount')}
         </h1>
-        <button
-          type="button"
-          className="zprof-bell-btn"
-          onClick={() => setIsSettingsOpen(true)}
-          aria-label="Notifications and settings"
-        >
-          <Bell size={18} />
-          {orderAlerts && <span className="zprof-bell-dot" />}
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+          <LanguageSwitcher compact />
+          <button
+            type="button"
+            className="zprof-bell-btn"
+            onClick={() => setIsSettingsOpen(true)}
+            aria-label="Notifications and settings"
+          >
+            <Bell size={18} />
+            {orderAlerts && <span className="zprof-bell-dot" />}
+          </button>
+        </div>
       </div>
 
       <div className="container zprof-container home-stagger-grid">
@@ -527,7 +533,7 @@ const CustomerProfilePage = () => {
               <ShoppingBag size={17} />
             </span>
             <strong>{ordersCount}</strong>
-            <span>Orders</span>
+            <span>{t('orders')}</span>
           </button>
 
           <button type="button" className="zprof-stat-card" onClick={() => navigate('/wishlist')}>
@@ -535,7 +541,7 @@ const CustomerProfilePage = () => {
               <Bookmark size={17} />
             </span>
             <strong>{favoritesCount}</strong>
-            <span>Saved</span>
+            <span>{t('saved')}</span>
           </button>
 
           <button type="button" className="zprof-stat-card" onClick={() => setIsWalletOpen(true)}>
@@ -543,7 +549,7 @@ const CustomerProfilePage = () => {
               <Wallet size={17} />
             </span>
             <strong>₹{Math.round(walletBalance)}</strong>
-            <span>Wallet</span>
+            <span>{t('wallet')}</span>
           </button>
         </section>
 
@@ -609,8 +615,8 @@ const CustomerProfilePage = () => {
               <ShoppingBag size={18} />
             </span>
             <div className="zprof-quick-text">
-              <strong>Your Orders</strong>
-              <span>{ordersCount} orders</span>
+              <strong>{t('yourOrders')}</strong>
+              <span>{ordersCount} {t('orders')}</span>
             </div>
             <ChevronRight size={15} className="zprof-quick-arrow" />
           </button>
@@ -620,8 +626,8 @@ const CustomerProfilePage = () => {
               <Heart size={18} />
             </span>
             <div className="zprof-quick-text">
-              <strong>Favourites</strong>
-              <span>{favoritesCount} saved</span>
+              <strong>{t('saved')}</strong>
+              <span>{favoritesCount} {t('saved')}</span>
             </div>
             <ChevronRight size={15} className="zprof-quick-arrow" />
           </button>
@@ -631,7 +637,7 @@ const CustomerProfilePage = () => {
               <Wallet size={18} />
             </span>
             <div className="zprof-quick-text">
-              <strong>Money</strong>
+              <strong>{t('wallet')}</strong>
               <span>₹{Math.round(walletBalance)}</span>
             </div>
             <ChevronRight size={15} className="zprof-quick-arrow" />
@@ -642,8 +648,8 @@ const CustomerProfilePage = () => {
               <Tag size={18} />
             </span>
             <div className="zprof-quick-text">
-              <strong>Coupons</strong>
-              <span>{coupons.length} available</span>
+              <strong>{t('coupons')}</strong>
+              <span>{coupons.length}</span>
             </div>
             <ChevronRight size={15} className="zprof-quick-arrow" />
           </button>
@@ -651,15 +657,15 @@ const CustomerProfilePage = () => {
 
         {/* Section 1: Food Orders */}
         <section className="zprof-section home-reveal">
-          <h3 className="zprof-section-label">Food Orders</h3>
+          <h3 className="zprof-section-label">{t('foodOrders')}</h3>
           <div className="zprof-list-card">
             <button type="button" className="zprof-row" onClick={() => navigate('/orders')}>
               <span className="zprof-row-icon zprof-row-icon--green">
                 <ShoppingBag size={18} />
               </span>
               <span className="zprof-row-body">
-                <strong>Your Orders</strong>
-                <small>Track live orders, view receipts &amp; 1-tap reorder</small>
+                <strong>{t('yourOrders')}</strong>
+                <small>{t('liveTrackingPast')}</small>
               </span>
               <ChevronRight size={17} className="zprof-row-arrow" />
             </button>
@@ -669,8 +675,8 @@ const CustomerProfilePage = () => {
                 <Heart size={18} />
               </span>
               <span className="zprof-row-body">
-                <strong>Favourite Vendors &amp; Dishes</strong>
-                <small>Your saved local stalls and street snacks</small>
+                <strong>{t('savedFavourites')}</strong>
+                <small>{t('yourSavedCravings')}</small>
               </span>
               <ChevronRight size={17} className="zprof-row-arrow" />
             </button>
@@ -684,7 +690,7 @@ const CustomerProfilePage = () => {
                 <MapPin size={18} />
               </span>
               <span className="zprof-row-body">
-                <strong>Address Book</strong>
+                <strong>{t('addressBook')}</strong>
                 <small>
                   {savedAddresses.length === 0
                     ? 'Add your home or work delivery address'
@@ -698,15 +704,15 @@ const CustomerProfilePage = () => {
 
         {/* Section 2: Payments & Offers */}
         <section className="zprof-section home-reveal">
-          <h3 className="zprof-section-label">Payments &amp; Rewards</h3>
+          <h3 className="zprof-section-label">{t('paymentsRewards')}</h3>
           <div className="zprof-list-card">
             <button type="button" className="zprof-row" onClick={() => setIsWalletOpen(true)}>
               <span className="zprof-row-icon">
                 <Wallet size={18} />
               </span>
               <span className="zprof-row-body">
-                <strong>TheQuickBites Money</strong>
-                <small>Available wallet balance: ₹{walletBalance.toFixed(2)}</small>
+                <strong>TheQuickBites {t('wallet')}</strong>
+                <small>₹{walletBalance.toFixed(2)}</small>
               </span>
               <span className="zprof-row-badge">₹{Math.round(walletBalance)}</span>
             </button>
@@ -716,8 +722,8 @@ const CustomerProfilePage = () => {
                 <Tag size={18} />
               </span>
               <span className="zprof-row-body">
-                <strong>Coupons &amp; Street Deals</strong>
-                <small>View and copy active discount promo codes</small>
+                <strong>{t('coupons')} &amp; {t('offers')}</strong>
+                <small>{t('dealsForYou')}</small>
               </span>
               <ChevronRight size={17} className="zprof-row-arrow" />
             </button>
@@ -726,7 +732,7 @@ const CustomerProfilePage = () => {
 
         {/* Section 3: Account & Preferences */}
         <section className="zprof-section home-reveal">
-          <h3 className="zprof-section-label">Account &amp; Security</h3>
+          <h3 className="zprof-section-label">{t('accountSecurity')}</h3>
           <div className="zprof-list-card">
             <button
               type="button"
@@ -737,8 +743,8 @@ const CustomerProfilePage = () => {
                 <Edit2 size={18} />
               </span>
               <span className="zprof-row-body">
-                <strong>Edit Profile</strong>
-                <small>Update your full name and phone number</small>
+                <strong>{t('editProfile')}</strong>
+                <small>{user?.name}</small>
               </span>
               <ChevronRight size={17} className="zprof-row-arrow" />
             </button>
@@ -748,8 +754,8 @@ const CustomerProfilePage = () => {
                 <Lock size={18} />
               </span>
               <span className="zprof-row-body">
-                <strong>Change Password</strong>
-                <small>Update your account login password</small>
+                <strong>{t('changePassword')}</strong>
+                <small>••••••</small>
               </span>
               <ChevronRight size={17} className="zprof-row-arrow" />
             </button>
@@ -759,8 +765,8 @@ const CustomerProfilePage = () => {
                 <Sparkles size={18} />
               </span>
               <span className="zprof-row-body">
-                <strong>Pure Veg Mode</strong>
-                <small>{vegDefault ? 'Prioritizing 100% veg stalls' : 'Showing all stalls'}</small>
+                <strong>{t('pureVegMode')}</strong>
+                <small>{vegDefault ? t('on') : t('off')}</small>
               </span>
               <span className={`zprof-switch ${vegDefault ? 'zprof-switch--on' : ''}`}>
                 <span className="zprof-switch__thumb" />
@@ -772,8 +778,8 @@ const CustomerProfilePage = () => {
                 <Bell size={18} />
               </span>
               <span className="zprof-row-body">
-                <strong>Order &amp; Offer Alerts</strong>
-                <small>{orderAlerts ? 'Receiving live order updates' : 'Muted'}</small>
+                <strong>{t('orderAlerts')}</strong>
+                <small>{orderAlerts ? t('on') : t('off')}</small>
               </span>
               <span className={`zprof-switch ${orderAlerts ? 'zprof-switch--on' : ''}`}>
                 <span className="zprof-switch__thumb" />
@@ -784,7 +790,7 @@ const CustomerProfilePage = () => {
 
         {/* Section 4: More */}
         <section className="zprof-section home-reveal">
-          <h3 className="zprof-section-label">More</h3>
+          <h3 className="zprof-section-label">{t('more')}</h3>
           <div className="zprof-list-card">
             <button
               type="button"
@@ -795,8 +801,8 @@ const CustomerProfilePage = () => {
                 <Store size={18} />
               </span>
               <span className="zprof-row-body">
-                <strong>Partner with TheQuickBites</strong>
-                <small>Register your street food stall or thela</small>
+                <strong>{t('partnerWithUs')}</strong>
+                <small>{t('stallSetup')}</small>
               </span>
               <ChevronRight size={17} className="zprof-row-arrow" />
             </button>
