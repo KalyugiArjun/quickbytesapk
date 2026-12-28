@@ -62,8 +62,10 @@ const isAllowedOrigin = (origin) => {
     const parsed = new URL(origin);
     const host = parsed.hostname;
     if (host === 'localhost' || host === '127.0.0.1') return true;
+    if (host === 'quickbytesapk.vercel.app' || host === 'thequickbites.vercel.app') return true;
+    if (host.endsWith('.vercel.app')) return true;
     if (process.env.NODE_ENV !== 'production') {
-      if (host.startsWith('192.168.') || host.startsWith('10.') || host.endsWith('.vercel.app')) {
+      if (host.startsWith('192.168.') || host.startsWith('10.')) {
         return true;
       }
     }
