@@ -74,7 +74,7 @@ const HomePage = () => {
     setIsLocationModalOpen
   } = useLocationContext();
   const { isAuthenticated, user } = useAuth();
-  const { itemCount, subtotal, setIsCartOpen, addToCart } = useCart();
+  const { itemCount, subtotal, isCartOpen, setIsCartOpen, addToCart } = useCart();
   const { showToast } = useToast();
 
   const [restaurants, setRestaurants] = useState([]);
@@ -1108,8 +1108,8 @@ const HomePage = () => {
         </section>
       </div>
 
-      {/* Live Sticky View Cart Bar with Free Delivery Progress */}
-      {itemCount > 0 && !cartBarDismissed && (() => {
+      {/* Live Sticky View Cart Bar (hidden while Cart Drawer is open) */}
+      {itemCount > 0 && !cartBarDismissed && !isCartOpen && (() => {
         const freeThreshold = 199;
         const remaining = Math.max(0, Math.round(freeThreshold - subtotal));
         const progressPct = Math.min(100, Math.round((subtotal / freeThreshold) * 100));

@@ -38,7 +38,7 @@ const RestaurantDetailPage = () => {
   const { isAuthenticated } = useAuth();
   const { showToast } = useToast();
   const { isRestaurantInWishlist, toggleWishlistRestaurant } = useWishlist();
-  const { itemCount, subtotal, setIsCartOpen } = useCart();
+  const { itemCount, subtotal, isCartOpen, setIsCartOpen } = useCart();
 
   const [restaurant, setRestaurant] = useState(null);
   const [menuItems, setMenuItems] = useState([]);
@@ -474,8 +474,8 @@ const RestaurantDetailPage = () => {
         )}
       </div>
 
-      {/* Sticky View Cart Bar */}
-      {itemCount > 0 && !cartBarDismissed && (
+      {/* Sticky View Cart Bar (hidden while Cart Drawer is open) */}
+      {itemCount > 0 && !cartBarDismissed && !isCartOpen && (
         <div
           className="home-cart-bar home-cart-bar--with-progress"
           onClick={() => setIsCartOpen(true)}

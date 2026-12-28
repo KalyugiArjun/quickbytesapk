@@ -7728,6 +7728,10 @@ body:has(.qb-modal-overlay, .qb-dish-overlay, .qb-drawer-overlay) {
   background: #FAF8F3;
 }
 
+.zcart-list > * {
+  flex-shrink: 0;
+}
+
 .zcart-empty {
   height: 100%;
   min-height: 300px;
@@ -8129,6 +8133,7 @@ body:has(.qb-modal-overlay, .qb-dish-overlay, .qb-drawer-overlay) {
 
 .zsub-banner {
   position: relative;
+  flex-shrink: 0;
   overflow: hidden;
   background: #123524;
   color: #FFFFFF;
