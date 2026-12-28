@@ -455,8 +455,17 @@ const LoginPage = () => {
 
           <p className="zlogin-legal">
             By continuing, you agree to our{' '}
-            <span>Terms of Service</span> • <span>Privacy Policy</span> •{' '}
-            <span>Content Policies</span>
+            <Link to="/terms?tab=terms" style={{ color: '#123524', fontWeight: 600, textDecoration: 'underline' }}>
+              Terms of Service
+            </Link>{' '}
+            •{' '}
+            <Link to="/terms?tab=privacy" style={{ color: '#123524', fontWeight: 600, textDecoration: 'underline' }}>
+              Privacy Policy
+            </Link>{' '}
+            •{' '}
+            <Link to="/terms?tab=refunds" style={{ color: '#123524', fontWeight: 600, textDecoration: 'underline' }}>
+              Refunds &amp; Hygiene
+            </Link>
           </p>
         </div>
       </div>

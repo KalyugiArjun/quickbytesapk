@@ -21,6 +21,7 @@ import CheckoutPage from './pages/customer/CheckoutPage';
 import OrderTrackingPage from './pages/customer/OrderTrackingPage';
 import CustomerOrdersPage from './pages/customer/CustomerOrdersPage';
 import CustomerProfilePage from './pages/customer/CustomerProfilePage';
+import TermsPage from './pages/customer/TermsPage';
 
 // Vendor Pages
 import VendorDashboard from './pages/vendor/VendorDashboard';
@@ -271,6 +272,7 @@ function App() {
           <Route path="/restaurants" element={<CustomerOnlyRoute><RestaurantListingPage /></CustomerOnlyRoute>} />
           <Route path="/restaurant/:id" element={<CustomerOnlyRoute><RestaurantDetailPage /></CustomerOnlyRoute>} />
           <Route path="/wishlist" element={<CustomerOnlyRoute><WishlistPage /></CustomerOnlyRoute>} />
+          <Route path="/terms" element={<TermsPage />} />
           <Route
             path="/checkout"
             element={

@@ -1512,6 +1512,16 @@ const CustomerProfilePage = () => {
             <ShieldAlert size={15} />
             <span>100% Verified Local Street Vendors</span>
           </div>
+          <Button
+            variant="primary"
+            fullWidth
+            onClick={() => {
+              setIsAboutOpen(false);
+              navigate('/terms');
+            }}
+          >
+            Read Full Terms &amp; Policies
+          </Button>
         </div>
       </Modal>
 
