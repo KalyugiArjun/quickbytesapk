@@ -25,12 +25,11 @@ import {
   Star,
   ShieldAlert,
   Camera,
-  Crown,
-  Gift,
   ShieldCheck,
   Mail,
   Phone,
-  Bookmark
+  Bookmark,
+  CheckCheck
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -91,6 +90,13 @@ const CustomerProfilePage = () => {
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [notifications, setNotifications] = useState(
+    () => api.getCached('/notifications')?.notifications || []
+  );
+  const [unreadCount, setUnreadCount] = useState(
+    () => Number(api.getCached('/notifications')?.unreadCount || 0)
+  );
 
   const [feedbackRating, setFeedbackRating] = useState(5);
   const [feedbackTopic, setFeedbackTopic] = useState('App Experience');
@@ -183,7 +189,65 @@ const CustomerProfilePage = () => {
         }
       })
       .catch(() => setCoupons([]));
+
+    const fetchNotifications = (force = false) => {
+      api
+        .get('/notifications', force ? { forceRefresh: true } : undefined)
+        .then((res) => {
+          if (res.data?.success) {
+            setNotifications(res.data.notifications || []);
+            setUnreadCount(Number(res.data.unreadCount || 0));
+          }
+        })
+        .catch(() => {});
+    };
+
+    fetchNotifications();
+    const onLiveNotif = () => fetchNotifications(true);
+    window.addEventListener('tqb:order-update', onLiveNotif);
+    return () => window.removeEventListener('tqb:order-update', onLiveNotif);
   }, [user?._id]);
+
+  const handleOpenNotifications = () => {
+    setIsNotificationsOpen(true);
+    if (user?._id) {
+      api
+        .get('/notifications', { forceRefresh: true })
+        .then((res) => {
+          if (res.data?.success) {
+            setNotifications(res.data.notifications || []);
+            setUnreadCount(Number(res.data.unreadCount || 0));
+          }
+        })
+        .catch(() => {});
+    }
+  };
+
+  const handleMarkNotificationRead = async (notif) => {
+    if (!notif?._id) return;
+    if (!notif.isRead) {
+      setNotifications((prev) =>
+        prev.map((n) => (n._id === notif._id ? { ...n, isRead: true } : n))
+      );
+      setUnreadCount((c) => Math.max(0, c - 1));
+      api.patch(`/notifications/${notif._id}/read`).catch(() => {});
+    }
+    if (notif.link) {
+      setIsNotificationsOpen(false);
+      navigate(notif.link);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setUnreadCount(0);
+    try {
+      await api.patch('/notifications/read-all');
+      showToast('All notifications marked as read', 'success');
+    } catch {
+      showToast('Could not update notifications', 'error');
+    }
+  };
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
@@ -454,11 +518,11 @@ const CustomerProfilePage = () => {
           <button
             type="button"
             className="zprof-bell-btn"
-            onClick={() => setIsSettingsOpen(true)}
-            aria-label="Notifications and settings"
+            onClick={handleOpenNotifications}
+            aria-label="Notifications"
           >
             <Bell size={18} />
-            {orderAlerts && <span className="zprof-bell-dot" />}
+            {unreadCount > 0 && <span className="zprof-bell-dot" />}
           </button>
         </div>
       </div>
@@ -511,7 +575,7 @@ const CustomerProfilePage = () => {
                   aria-label="Edit profile"
                   title="Edit profile"
                 >
-                  <Crown size={15} />
+                  <Edit2 size={14} />
                 </button>
               </div>
               <p className="zprof-hero-v2__meta">
@@ -552,26 +616,6 @@ const CustomerProfilePage = () => {
             <span>{t('wallet')}</span>
           </button>
         </section>
-
-        {/* TheQuickBites Club Highlight Banner */}
-        <button
-          type="button"
-          className="zprof-club-v2"
-          onClick={() => setIsWalletOpen(true)}
-        >
-          <div className="zprof-club-v2__icon">
-            <Gift size={22} />
-          </div>
-          <div className="zprof-club-v2__text">
-            <strong>
-              TheQuickBites Club <Crown size={13} className="zprof-club-v2__crown" />
-            </strong>
-            <span>Zero hidden charges on every order</span>
-          </div>
-          <span className="zprof-club-v2__arrow">
-            <ChevronRight size={16} />
-          </span>
-        </button>
 
         {completionPct < 100 && (
           <button
@@ -1243,6 +1287,157 @@ const CustomerProfilePage = () => {
             Submit Feedback
           </Button>
         </form>
+      </Modal>
+
+      {/* Real Notifications Modal (MongoDB /api/notifications) */}
+      <Modal
+        isOpen={isNotificationsOpen}
+        onClose={() => setIsNotificationsOpen(false)}
+        title={`Notifications${unreadCount > 0 ? ` (${unreadCount})` : ''}`}
+      >
+        <div className="zprof-modal-form">
+          {notifications.length > 0 && unreadCount > 0 && (
+            <button
+              type="button"
+              onClick={handleMarkAllRead}
+              style={{
+                alignSelf: 'flex-end',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 10px',
+                borderRadius: '8px',
+                border: '1px solid #EAE6DC',
+                background: '#FAF8F3',
+                color: '#123524',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              <CheckCheck size={14} /> Mark all read
+            </button>
+          )}
+
+          {notifications.length === 0 ? (
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '10px',
+                padding: '28px 12px',
+                textAlign: 'center',
+                color: '#5C625E'
+              }}
+            >
+              <span
+                style={{
+                  width: '48px',
+                  height: '48px',
+                  borderRadius: '50%',
+                  background: '#F4F1EA',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#123524'
+                }}
+              >
+                <Bell size={22} />
+              </span>
+              <strong style={{ color: '#1C1C1C', fontSize: '15px' }}>No notifications yet</strong>
+              <small style={{ fontSize: '12px', lineHeight: 1.5 }}>
+                Order confirmations, live preparation updates, and refunds will appear here automatically.
+              </small>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '380px', overflowY: 'auto' }}>
+              {notifications.map((n) => (
+                <button
+                  key={n._id}
+                  type="button"
+                  onClick={() => handleMarkNotificationRead(n)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '12px',
+                    width: '100%',
+                    padding: '12px',
+                    borderRadius: '12px',
+                    border: `1px solid ${n.isRead ? '#ECE7DC' : '#F3C892'}`,
+                    background: n.isRead ? '#FFFFFF' : '#FFF9F0',
+                    textAlign: 'left',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <span
+                    style={{
+                      width: '34px',
+                      height: '34px',
+                      borderRadius: '10px',
+                      background: n.isRead ? '#F4F1EA' : '#FF8A00',
+                      color: n.isRead ? '#123524' : '#FFFFFF',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0
+                    }}
+                  >
+                    {n.type === 'order' ? <ShoppingBag size={16} /> : <Bell size={16} />}
+                  </span>
+                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                      <strong style={{ fontSize: '13px', color: '#1C1C1C', fontWeight: 600 }}>
+                        {n.title}
+                      </strong>
+                      {!n.isRead && (
+                        <span
+                          style={{
+                            width: '7px',
+                            height: '7px',
+                            borderRadius: '50%',
+                            background: '#FF8A00',
+                            flexShrink: 0
+                          }}
+                        />
+                      )}
+                    </div>
+                    <span style={{ fontSize: '12px', color: '#5C625E', lineHeight: 1.4 }}>
+                      {n.message}
+                    </span>
+                    <small style={{ fontSize: '11px', color: '#8E9690' }}>
+                      {new Date(n.createdAt).toLocaleString()}
+                    </small>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsNotificationsOpen(false);
+              setIsSettingsOpen(true);
+            }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+              padding: '10px',
+              borderRadius: '10px',
+              border: '1px solid #EAE6DC',
+              background: '#FAF8F3',
+              color: '#123524',
+              fontSize: '12px',
+              fontWeight: 600,
+              cursor: 'pointer'
+            }}
+          >
+            <Settings size={14} /> Alert &amp; App Settings
+          </button>
+        </div>
       </Modal>
 
       {/* Settings Modal */}
