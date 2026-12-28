@@ -292,7 +292,7 @@ const CustomerProfilePage = () => {
 
   const handleCopyCoupon = (code) => {
     if (navigator?.clipboard?.writeText) {
-      navigator.clipboard.writeText(code).catch(() => { });
+      navigator.clipboard.writeText(code).catch(() => {});
     }
     setCopiedCode(code);
     showToast(`Coupon ${code} copied!`, 'success');
@@ -420,8 +420,8 @@ const CustomerProfilePage = () => {
   const userInitial = (user?.name?.[0] || 'U').toUpperCase();
   const hasCustomAvatar = Boolean(
     user?.avatar &&
-    !avatarError &&
-    !user.avatar.includes('photo-1534528741775-53994a69daeb')
+      !avatarError &&
+      !user.avatar.includes('photo-1534528741775-53994a69daeb')
   );
 
   const completionSteps = [
