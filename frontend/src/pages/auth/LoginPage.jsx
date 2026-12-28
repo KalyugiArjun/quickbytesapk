@@ -102,14 +102,14 @@ const LoginPage = () => {
       try {
         localStorage.setItem(
           PENDING_OTP_KEY,
-          JSON.stringify({ email: email.trim(), expiresAt: Date.now() + 10 * 60 * 1000 })
+          JSON.stringify({ email: email.trim(), expiresAt: Date.now() + 5 * 60 * 1000 })
         );
       } catch {
         // Ignore storage errors
       }
       setStep('otp');
       setOtpDigits(['', '', '', '', '', '']);
-      setResendTimer(30);
+      setResendTimer(15);
       setTimeout(() => otpRefs.current[0]?.focus(), 80);
     } else if (res?.message) {
       setErrorMsg(res.message);

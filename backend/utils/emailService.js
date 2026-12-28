@@ -13,9 +13,9 @@ const getTransporter = (host, port, user, pass) => {
     secure: port === 465,
     pool: true,
     maxConnections: 3,
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
-    socketTimeout: 15000,
+    connectionTimeout: 6000,
+    greetingTimeout: 6000,
+    socketTimeout: 8000,
     auth: { user, pass }
   });
   cachedKey = key;
@@ -28,7 +28,7 @@ const sendViaResend = async ({ from, to, subject, text, html }) => {
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
+    const timer = setTimeout(() => controller.abort(), 6000);
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
@@ -66,7 +66,7 @@ const sendViaBrevo = async ({ fromName, fromEmail, to, subject, text, html }) =>
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
+    const timer = setTimeout(() => controller.abort(), 6000);
     const res = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: {
