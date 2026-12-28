@@ -355,19 +355,13 @@ export const createOrder = async (req, res, next) => {
     const vendorEmail = vendorOwner?.email || restaurant.email || '';
     const vendorPhone = restaurant.phone || vendorOwner?.phone || '';
 
-    const brandLogoUrl =
-      process.env.BRAND_LOGO_URL || 'https://quickbytesapk.vercel.app/thequickbites-logo.png';
-
     // 1. Customer confirmation: Email + WhatsApp
     sendEmail({
       to: req.user.email,
       subject: `Order Confirmed: #${orderNumber} - TheQuickBites`,
       text: `Hi ${req.user.name}, your order #${orderNumber} from ${restaurant.name} for Rs.${serverTotalAmount.toFixed(2)} is confirmed! Items: ${itemsSummaryText}.`,
       html: `
-        <div style="font-family: Arial, sans-serif; background: #FAF8F3; color: #1C1C1C; padding: 24px; border-radius: 12px; max-width: 520px; margin: 0 auto; border: 1px solid #EAE6DC;">
-          <div style="text-align: center; margin-bottom: 14px;">
-            <img src="${brandLogoUrl}" alt="TheQuickBites" width="84" height="84" style="border-radius: 14px; display: inline-block;" />
-          </div>
+        <div style="font-family: Arial, sans-serif; background: #FAF8F3; color: #1C1C1C; padding: 24px; border-radius: 12px;">
           <h2 style="color: #123524; margin: 0 0 8px 0;">TheQuickBites - Order Confirmed</h2>
           <p>Hi ${req.user.name},</p>
           <p>Your order from <strong>${restaurant.name}</strong> has been placed successfully.</p>
@@ -395,10 +389,7 @@ export const createOrder = async (req, res, next) => {
         subject: `NEW ORDER #${orderNumber} (₹${serverTotalAmount.toFixed(0)}) - ${restaurant.name}`,
         text: `New order #${orderNumber} received at ${restaurant.name}! Items: ${itemsSummaryText}. Total: Rs.${serverTotalAmount.toFixed(2)} (${safePaymentMethod}). Customer: ${req.user.name} (${customerPhone}). Open Vendor Studio to Accept.`,
         html: `
-          <div style="font-family: Arial, sans-serif; background: #FAF8F3; color: #1C1C1C; padding: 24px; border-radius: 12px; max-width: 520px; margin: 0 auto; border: 1px solid #EAE6DC;">
-            <div style="text-align: center; margin-bottom: 14px;">
-              <img src="${brandLogoUrl}" alt="TheQuickBites" width="84" height="84" style="border-radius: 14px; display: inline-block;" />
-            </div>
+          <div style="font-family: Arial, sans-serif; background: #FAF8F3; color: #1C1C1C; padding: 24px; border-radius: 12px;">
             <h2 style="color: #FF8A00; margin: 0 0 8px 0;">New Order Received - #${orderNumber}</h2>
             <p>Hi ${vendorOwner?.name || restaurant.name},</p>
             <p>A new order is waiting for your confirmation in <strong>Vendor Studio</strong>.</p>
@@ -640,17 +631,12 @@ export const updateOrderStatus = async (req, res, next) => {
     const refundNote = order.paymentStatus === 'refunded' ? '\nWallet refund has been credited automatically.' : '';
 
     if (custUser?.email) {
-      const statusBrandLogoUrl =
-        process.env.BRAND_LOGO_URL || 'https://quickbytesapk.vercel.app/thequickbites-logo.png';
       sendEmail({
         to: custUser.email,
         subject: `Order #${order.orderNumber} is now ${statusLabel} - TheQuickBites`,
         text: `Hi ${custUser.name || 'Customer'}, your order #${order.orderNumber} from ${stallName} is now ${statusLabel}.${cancelNote}${refundNote}`,
         html: `
-          <div style="font-family: Arial, sans-serif; background: #FAF8F3; color: #1C1C1C; padding: 24px; border-radius: 12px; max-width: 520px; margin: 0 auto; border: 1px solid #EAE6DC;">
-            <div style="text-align: center; margin-bottom: 14px;">
-              <img src="${statusBrandLogoUrl}" alt="TheQuickBites" width="76" height="76" style="border-radius: 14px; display: inline-block;" />
-            </div>
+          <div style="font-family: Arial, sans-serif; background: #FAF8F3; color: #1C1C1C; padding: 24px; border-radius: 12px;">
             <h2 style="color: #123524; margin: 0 0 8px 0;">Order #${order.orderNumber} — ${statusLabel}</h2>
             <p>Hi ${custUser.name || 'Customer'},</p>
             <p>Your order from <strong>${stallName}</strong> has been updated to <strong>${statusLabel}</strong>.</p>
