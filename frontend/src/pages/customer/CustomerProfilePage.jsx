@@ -91,6 +91,7 @@ const CustomerProfilePage = () => {
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [profileAlert, setProfileAlert] = useState(null); // { title, message }
   const [notifications, setNotifications] = useState(
     () => api.getCached('/notifications')?.notifications || []
   );
@@ -256,6 +257,10 @@ const CustomerProfilePage = () => {
       const res = await updateProfile({ name: name.trim(), phone: phone.trim() });
       if (res?.success) {
         setIsEditProfileOpen(false);
+        setProfileAlert({
+          title: 'Profile Updated!',
+          message: 'Your name and phone number have been saved successfully.'
+        });
       }
     } finally {
       setUpdating(false);
@@ -461,6 +466,10 @@ const CustomerProfilePage = () => {
       const res = await updateProfile({ avatar: dataUrl });
       if (res?.success) {
         setAvatarError(false);
+        setProfileAlert({
+          title: 'Profile Photo Updated!',
+          message: 'Your new profile photo is now live across TheQuickBites.'
+        });
       }
     } catch {
       showToast('Could not process image. Try another photo.', 'error');
@@ -1288,6 +1297,32 @@ const CustomerProfilePage = () => {
           </Button>
         </form>
       </Modal>
+
+      {/* SweetAlert-style Profile Updated Popup */}
+      {profileAlert && (
+        <div
+          className="qb-swal-overlay"
+          onClick={() => setProfileAlert(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="qb-swal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="qb-swal-icon">
+              <Check size={32} strokeWidth={3} />
+            </div>
+            <h3 className="qb-swal-title">{profileAlert.title}</h3>
+            <p className="qb-swal-text">{profileAlert.message}</p>
+            <button
+              type="button"
+              className="qb-swal-btn"
+              data-close-overlay="true"
+              onClick={() => setProfileAlert(null)}
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Real Notifications Modal (MongoDB /api/notifications) */}
       <Modal
