@@ -2,6 +2,7 @@ import User from '../models/User.js';
 import Restaurant from '../models/Restaurant.js';
 import Feedback from '../models/Feedback.js';
 import { sendEmail } from '../utils/emailService.js';
+import { isValidCoordinates } from '../utils/geo.js';
 import crypto from 'crypto';
 
 // Helper to send token response
@@ -34,7 +35,26 @@ const sendTokenResponse = (user, statusCode, res, message = 'Success') => {
 // @access  Public
 export const register = async (req, res, next) => {
   try {
-    const { name, email, password, phone, role, restaurantName, cuisineType, street, city, zipCode } = req.body;
+    const {
+      name,
+      email,
+      password,
+      phone,
+      role,
+      restaurantName,
+      cuisineType,
+      street,
+      city,
+      state,
+      zipCode,
+      latitude,
+      longitude,
+      bannerImage,
+      logo,
+      isPureVeg,
+      openingHours,
+      tagline
+    } = req.body;
 
     const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
     if (!name || !normalizedEmail || !password || String(password).length < 6) {
@@ -67,21 +87,44 @@ export const register = async (req, res, next) => {
       }] : []
     });
 
-    // If registering as vendor, automatically initialize a draft restaurant profile
+    // If registering as vendor, automatically initialize a complete stall profile
     if (userRole === 'vendor') {
-      await Restaurant.create({
+      const parsedCuisines = Array.isArray(cuisineType)
+        ? cuisineType.map((c) => String(c).trim()).filter(Boolean)
+        : typeof cuisineType === 'string' && cuisineType.trim()
+        ? cuisineType.split(',').map((c) => c.trim()).filter(Boolean)
+        : ['Street Food', 'Fast Food'];
+
+      const hasCoords = isValidCoordinates(latitude, longitude);
+      const stallData = {
         ownerId: user._id,
-        name: restaurantName || `${name}'s Kitchen`,
-        cuisineType: cuisineType ? (Array.isArray(cuisineType) ? cuisineType : [cuisineType]) : ['Fast Food', 'Beverages'],
+        name: (restaurantName || `${name}'s Stall`).trim(),
+        tagline: typeof tagline === 'string' ? tagline.trim() : '',
+        cuisineType: parsedCuisines,
         address: {
-          street: street || '101 Gourmet Avenue',
-          city: city || 'Mumbai',
-          state: 'Maharashtra',
-          zipCode: zipCode || '400001'
+          street: (street || '').trim() || 'Local Market Lane',
+          city: (city || '').trim() || 'Lucknow',
+          state: (state || '').trim() || 'Uttar Pradesh',
+          zipCode: (zipCode || '').trim() || '226010'
         },
-        phone: phone || '+91 98200 11223',
-        email: email
-      });
+        phone: (phone || '').trim() || '+91 98200 11223',
+        email: normalizedEmail,
+        isPureVeg: Boolean(isPureVeg),
+        openingHours: typeof openingHours === 'string' && openingHours.trim() ? openingHours.trim() : '09:00 AM - 10:30 PM'
+      };
+
+      if (hasCoords) {
+        stallData.latitude = Number(latitude);
+        stallData.longitude = Number(longitude);
+      }
+      if (typeof bannerImage === 'string' && bannerImage.trim()) {
+        stallData.bannerImage = bannerImage.trim();
+      }
+      if (typeof logo === 'string' && logo.trim()) {
+        stallData.logo = logo.trim();
+      }
+
+      await Restaurant.create(stallData);
     }
 
     sendTokenResponse(user, 201, res, 'Registration successful! Welcome to QuickBite.');
