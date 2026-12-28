@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import './SplashOnboarding.css';
 
 const SplashScreen = ({ onComplete }) => {
   const navigate = useNavigate();
@@ -16,18 +17,18 @@ const SplashScreen = ({ onComplete }) => {
         const hasOnboarded = localStorage.getItem('quickbite_has_onboarded');
         navigate(hasOnboarded ? '/' : '/onboarding', { replace: true });
       }
-    }, 620);
+    }, 580);
   };
 
   useEffect(() => {
-    const timer = setTimeout(handleFinish, 1850);
+    const timer = setTimeout(handleFinish, 2000);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
     <div
-      className={`tqb-splash ${zooming ? 'tqb-splash--zoom' : ''}`}
+      className={`qb-vsplash ${zooming ? 'qb-vsplash--zoom' : ''}`}
       onClick={handleFinish}
       role="button"
       tabIndex={0}
@@ -36,53 +37,30 @@ const SplashScreen = ({ onComplete }) => {
       }}
       aria-label="Skip splash screen"
     >
-      {/* Decorative corner street-food accents */}
-      <img
-        src="https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=400&q=80"
-        alt=""
-        className="tqb-splash__corner tqb-splash__corner--tl"
-      />
+      {/* Subtle plated street food peeking cleanly from corners */}
       <img
         src="https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?auto=format&fit=crop&w=400&q=80"
         alt=""
-        className="tqb-splash__corner tqb-splash__corner--tr"
+        className="qb-vsplash__dish qb-vsplash__dish--tr"
+      />
+      <img
+        src="https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=400&q=80"
+        alt=""
+        className="qb-vsplash__dish qb-vsplash__dish--bl"
       />
       <img
         src="https://images.unsplash.com/photo-1612929633738-8fe44f7ec841?auto=format&fit=crop&w=400&q=80"
         alt=""
-        className="tqb-splash__corner tqb-splash__corner--bl"
-      />
-      <img
-        src="https://images.unsplash.com/photo-1606491956689-2ea866880c84?auto=format&fit=crop&w=400&q=80"
-        alt=""
-        className="tqb-splash__corner tqb-splash__corner--br"
+        className="qb-vsplash__dish qb-vsplash__dish--br"
       />
 
-      <div className="tqb-splash__center">
-        <div className="tqb-splash__aura" />
-        <div className="tqb-splash__logo-card">
-          <img
-            src="/thequickbites-logo.png"
-            alt="TheQuickBites"
-            className="tqb-splash__logo-img"
-          />
-        </div>
-
-        <p className="tqb-splash__tagline">
-          STREET FOOD • LOCAL STALLS • INSTANT HAPPINESS
-        </p>
-
-        <div className="tqb-splash__mood">
-          <span>Good Food,</span>
-          <span className="tqb-splash__mood-accent">Good Mood</span>
-        </div>
-      </div>
-
-      <div className="tqb-splash__footer">
-        <div className="tqb-splash__progress-track">
-          <div className="tqb-splash__progress-fill" />
-        </div>
-        <span className="tqb-splash__hint">Fresh from nearby local stalls • Tap to continue</span>
+      <div className="qb-vsplash__center">
+        <img
+          src="/thequickbites-logo.png"
+          alt="TheQuickBites"
+          className="qb-vsplash__logo"
+        />
+        <p className="qb-vsplash__tagline">Good Food • Good Mood</p>
       </div>
     </div>
   );

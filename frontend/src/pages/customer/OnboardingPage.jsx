@@ -1,44 +1,40 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import './SplashOnboarding.css';
 
 const SLIDES = [
   {
-    titleLead: 'Street Food',
-    titleAccent: 'Ab Aapke Mobile Par!',
+    titleLead: 'Street Food Ab Aapke',
+    titleAccent: 'Mobile par',
     description:
-      'Apne aas-paas ke thele aur redi wale ka authentic khana ab ek hi app par.',
-    image:
-      'https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=800&q=80',
-    badge: 'LOCAL STALLS'
+      'Apne aas-pass ke thele aur redi wale ka authentic khana ab ek hi app par.',
+    image: '/onboarding-1.jpg'
   },
   {
-    titleLead: 'Har Mood',
-    titleAccent: 'Ke Liye Khana!',
+    titleLead: 'Har Mood Ke Liye',
+    titleAccent: 'Khana!',
     description:
-      'Maggi, Momos, Fulki, Chaat, Samosa, Chowmein aur bhi bahut kuch ek tap mein!',
-    image:
-      'https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?auto=format&fit=crop&w=800&q=80',
-    badge: 'FRESH & HOT'
+      'Chaat, burger, momos, paratha, chole aur bahut kuch ek hi jagah.',
+    image: '/onboarding-2.jpg'
   },
   {
     titleLead: 'Local Thele',
     titleAccent: 'Real Taste',
     description:
-      'Seedhe thele se, bina extra charges ke. Fresh, hygienic aur dil se bana khana.',
-    image:
-      'https://images.unsplash.com/photo-1612929633738-8fe44f7ec841?auto=format&fit=crop&w=800&q=80',
-    badge: 'SUPPORT LOCAL VENDORS'
+      'Seedhe thele se, bina extra charges ke. Fresh, Hygienic aur dil se bana Khana.',
+    image: '/onboarding-3.jpg'
   }
 ];
 
 const OnboardingPage = () => {
   const navigate = useNavigate();
+  const { isAuthenticated } = useAuth();
   const [currentSlide, setCurrentSlide] = useState(0);
 
   const handleFinish = () => {
     localStorage.setItem('quickbite_has_onboarded', 'true');
-    navigate('/');
+    navigate(isAuthenticated ? '/' : '/login', { replace: true });
   };
 
   const handleNext = () => {
@@ -52,54 +48,47 @@ const OnboardingPage = () => {
   const slide = SLIDES[currentSlide];
 
   return (
-    <div className="tqb-onboarding">
-      <header className="tqb-onboarding__top">
-        <div className="tqb-onboarding__brand">
-          <img
-            src="/thequickbites-logo.png"
-            alt="TheQuickBites"
-            className="tqb-onboarding__brand-img"
-          />
-        </div>
-        <button type="button" className="tqb-onboarding__skip" onClick={handleFinish}>
+    <div className="qb-vonb">
+      <header className="qb-vonb__top">
+        <button type="button" className="qb-vonb__skip" onClick={handleFinish}>
           Skip
         </button>
       </header>
 
-      <main className="tqb-onboarding__main" key={currentSlide}>
-        <h1 className="tqb-onboarding__title">
-          <span>{slide.titleLead}</span>{' '}
-          <span className="tqb-onboarding__title-accent">{slide.titleAccent}</span>
+      <main className="qb-vonb__main" key={currentSlide}>
+        <h1 className="qb-vonb__title">
+          {slide.titleLead}
+          <span className="qb-vonb__title-accent">{slide.titleAccent}</span>
         </h1>
 
-        <p className="tqb-onboarding__desc">{slide.description}</p>
+        <p className="qb-vonb__desc">{slide.description}</p>
 
-        <div className="tqb-onboarding__visual">
+        <div className="qb-vonb__visual">
           <img
             src={slide.image}
             alt={slide.titleAccent}
-            className="tqb-onboarding__img"
+            className="qb-vonb__img"
           />
-          <span className="tqb-onboarding__badge">{slide.badge}</span>
         </div>
       </main>
 
-      <footer className="tqb-onboarding__footer">
-        <div className="tqb-onboarding__dots">
+      <footer className="qb-vonb__footer">
+        <div className="qb-vonb__dots">
           {SLIDES.map((_, idx) => (
             <button
               key={idx}
               type="button"
-              className={`tqb-onboarding__dot ${idx === currentSlide ? 'tqb-onboarding__dot--active' : ''}`}
+              className={`qb-vonb__dot ${
+                idx === currentSlide ? 'qb-vonb__dot--active' : ''
+              }`}
               onClick={() => setCurrentSlide(idx)}
               aria-label={`Slide ${idx + 1}`}
             />
           ))}
         </div>
 
-        <button type="button" className="tqb-onboarding__cta" onClick={handleNext}>
-          <span>{currentSlide === SLIDES.length - 1 ? 'Get Started' : 'Next'}</span>
-          <ArrowRight size={18} />
+        <button type="button" className="qb-vonb__cta" onClick={handleNext}>
+          {currentSlide === SLIDES.length - 1 ? 'Get Started' : 'Next'}
         </button>
       </footer>
     </div>

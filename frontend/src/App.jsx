@@ -230,7 +230,17 @@ function App() {
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: '#FFFFFF', color: '#1C1C1C' }}>
       {showLaunchSplash && (
-        <SplashScreen onComplete={() => setShowLaunchSplash(false)} />
+        <SplashScreen
+          onComplete={() => {
+            setShowLaunchSplash(false);
+            if (
+              !localStorage.getItem('quickbite_has_onboarded') &&
+              location.pathname !== '/onboarding'
+            ) {
+              navigate('/onboarding', { replace: true });
+            }
+          }}
+        />
       )}
       {!hideChrome && <Navbar />}
 
