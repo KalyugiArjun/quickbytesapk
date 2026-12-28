@@ -2,10 +2,12 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Star, Clock, Bike, Leaf, Heart, BadgeCheck } from 'lucide-react';
 import { useWishlist } from '../../context/WishlistContext';
+import { useLanguage } from '../../context/LanguageContext';
 
 const RestaurantCard = ({ restaurant }) => {
   const navigate = useNavigate();
   const { isRestaurantInWishlist, toggleWishlistRestaurant } = useWishlist();
+  const { t } = useLanguage();
 
   if (!restaurant) return null;
 
@@ -23,9 +25,9 @@ const RestaurantCard = ({ restaurant }) => {
   const offerText =
     restaurant.offerText?.trim() ||
     (restaurant.deliveryFee === 0
-      ? 'Free Delivery'
+      ? t('freeDeliveryLabel')
       : restaurant.deliveryFee != null
-      ? `₹${restaurant.deliveryFee} Delivery`
+      ? `₹${restaurant.deliveryFee}`
       : null);
 
   const handleCardClick = (e) => {
@@ -65,7 +67,7 @@ const RestaurantCard = ({ restaurant }) => {
         </button>
 
         {isClosed ? (
-          <div className="restaurant-card__closed-badge">Currently Closed</div>
+          <div className="restaurant-card__closed-badge">{t('currentlyClosed')}</div>
         ) : (
           offerText && <div className="restaurant-card__offer-tag">{offerText}</div>
         )}
@@ -78,7 +80,7 @@ const RestaurantCard = ({ restaurant }) => {
         {restaurant.isPureVeg && (
           <div className="restaurant-card__veg-badge">
             <Leaf size={11} />
-            <span>PURE VEG</span>
+            <span>{t('pureVegTag')}</span>
           </div>
         )}
       </div>
@@ -104,7 +106,7 @@ const RestaurantCard = ({ restaurant }) => {
         <div className="restaurant-card__footer">
           <div className="restaurant-card__meta-item">
             <Clock size={13} className="restaurant-card__meta-icon" />
-            <span>{restaurant.deliveryTimeMinutes ?? 10} mins</span>
+            <span>{restaurant.deliveryTimeMinutes ?? 10} {t('mins')}</span>
           </div>
 
           <div className="restaurant-card__meta-item">
@@ -113,7 +115,7 @@ const RestaurantCard = ({ restaurant }) => {
           </div>
 
           <div className="restaurant-card__min-order">
-            Min ₹{restaurant.minOrderValue ?? 49}
+            {t('minOrderShort')} ₹{restaurant.minOrderValue ?? 49}
           </div>
         </div>
       </div>

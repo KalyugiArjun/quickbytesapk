@@ -112,10 +112,9 @@ const RestaurantListingPage = () => {
           </button>
 
           <div className="zvendors-title-wrap">
-            <h1 className="zvendors-title">Local Food Vendors</h1>
+            <h1 className="zvendors-title">{t('localFoodVendors')}</h1>
             <span className="zvendors-subtitle">
-              {visibleRestaurants.length}{' '}
-              {visibleRestaurants.length === 1 ? 'verified stall' : 'verified stalls'} nearby
+              {visibleRestaurants.length} {t('verifiedStallsNearby')}
             </span>
           </div>
 
@@ -140,7 +139,7 @@ const RestaurantListingPage = () => {
               <input
                 type="text"
                 className="vendor-detail__search-input"
-                placeholder="Search stalls, Maggi, Momos, Fulki..."
+                placeholder={t('searchStallsPlaceholder')}
                 value={localSearch}
                 onChange={(e) => setLocalSearch(e.target.value)}
               />
@@ -166,7 +165,7 @@ const RestaurantListingPage = () => {
               className={`home-filter-chip ${currentCuisine === 'All' ? 'home-filter-chip--active' : ''}`}
               onClick={() => updateParam('cuisine', 'All')}
             >
-              <span>All Stalls</span>
+              <span>{t('allStalls')}</span>
             </button>
 
             <button

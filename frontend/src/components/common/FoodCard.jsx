@@ -2,11 +2,13 @@ import React from 'react';
 import { Star, Heart, ShoppingBag, Plus, Minus, Clock } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
 import { useWishlist } from '../../context/WishlistContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { DietaryBadge } from './Badge';
 
 const FoodCard = ({ item, restaurant, onSelectDish }) => {
   const { items, addToCart, updateQuantity } = useCart();
   const { isDishInWishlist, toggleWishlistDish } = useWishlist();
+  const { t } = useLanguage();
 
   if (!item) return null;
 
@@ -62,11 +64,11 @@ const FoodCard = ({ item, restaurant, onSelectDish }) => {
 
         <div className="food-card__badge-row">
           <DietaryBadge isVeg={item.isVeg} />
-          {item.isBestseller && <span className="food-card__bestseller">Bestseller</span>}
+          {item.isBestseller && <span className="food-card__bestseller">{t('bestsellerTag')}</span>}
         </div>
 
         {discountPercent > 0 && (
-          <span className="food-card__discount-pill">{discountPercent}% OFF</span>
+          <span className="food-card__discount-pill">{discountPercent}% {t('offLabel')}</span>
         )}
 
         <div className="food-card__rating-pill">
@@ -133,7 +135,7 @@ const FoodCard = ({ item, restaurant, onSelectDish }) => {
           ) : (
             <button type="button" className="food-card__add-btn" onClick={handleAddToCart}>
               <ShoppingBag size={15} />
-              <span>Add to cart</span>
+              <span>{t('addToCart')}</span>
             </button>
           )}
         </div>

@@ -611,7 +611,7 @@ const HomePage = () => {
                   <input
                     type="text"
                     className="home-search-input"
-                    placeholder={SEARCH_PROMPTS[promptIndex]}
+                    placeholder={t('searchPlaceholder')}
                     value={searchVal}
                     onChange={(e) => setSearchVal(e.target.value)}
                   />
@@ -710,7 +710,7 @@ const HomePage = () => {
               </div>
             </div>
             <span className="home-live-order__cta">
-              <span>Track</span>
+              <span>{t('track')}</span>
               <ChevronRight size={14} />
             </span>
           </div>
@@ -759,7 +759,7 @@ const HomePage = () => {
                     className="home-hero-cta"
                     onClick={() => navigate(`/restaurant/${activeHero.restaurantId}`)}
                   >
-                    <span>Order now</span>
+                    <span>{t('orderNow')}</span>
                     <ChevronRight size={15} />
                   </button>
                   {activeHero.dish && (
@@ -768,7 +768,7 @@ const HomePage = () => {
                       className="home-hero-code"
                       onClick={() => handleOpenDishDetail(activeHero.dish)}
                     >
-                      View dish
+                      {t('viewDish')}
                     </button>
                   )}
                 </div>
@@ -802,7 +802,15 @@ const HomePage = () => {
         <section className="home-section">
           <div className="home-section__header">
             <div>
-              <span className="home-moment-kicker">{getMealMomentLabel()}</span>
+              <span className="home-moment-kicker">
+                {new Date().getHours() < 11
+                  ? t('morningMoment')
+                  : new Date().getHours() < 16
+                  ? t('afternoonMoment')
+                  : new Date().getHours() < 19
+                  ? t('eveningMoment')
+                  : t('nightMoment')}
+              </span>
               <h2 className="home-section__title">{t('whatCraving')}</h2>
             </div>
             {selectedCategory && (
@@ -1091,7 +1099,7 @@ const HomePage = () => {
               {selectedCategory ? `${selectedCategory} Vendors` : t('vendorsNearYou')}
             </h2>
             <span className="home-section__count">
-              {filteredRestaurants.length} {filteredRestaurants.length === 1 ? 'vendor' : 'vendors'}
+              {filteredRestaurants.length} {filteredRestaurants.length === 1 ? t('vendorLabel') : t('vendorsLabel')}
             </span>
           </div>
 

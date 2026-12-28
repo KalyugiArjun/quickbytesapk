@@ -248,19 +248,19 @@ const RestaurantDetailPage = () => {
             {restaurant.isPureVeg && (
               <span className="vendor-detail__veg-pill">
                 <Leaf size={11} />
-                <span>PURE VEG</span>
+                <span>{t('pureVegTag')}</span>
               </span>
             )}
             {restaurant.hygieneVerified !== false && (
               <span className="vendor-detail__veg-pill">
                 <ShieldCheck size={11} />
-                <span>HYGIENE CHECKED</span>
+                <span>{t('hygieneCheckedTag')}</span>
               </span>
             )}
             {restaurant.supportsSelfPickup !== false && (
               <span className="vendor-detail__loc-pill">
                 <Store size={11} />
-                <span>Self Pickup ₹0</span>
+                <span>{t('selfPickupZero')}</span>
               </span>
             )}
             {restaurant.openingHours && (
@@ -290,7 +290,7 @@ const RestaurantDetailPage = () => {
           <div className="vendor-detail__stats">
             <div className="vendor-detail__stat">
               <Clock size={14} />
-              <span>{restaurant.deliveryTimeMinutes ?? 10} mins</span>
+              <span>{restaurant.deliveryTimeMinutes ?? 10} {t('mins')}</span>
             </div>
             <div className="vendor-detail__stat">
               <MapPin size={14} />
@@ -299,11 +299,11 @@ const RestaurantDetailPage = () => {
                   ? Number(restaurant.distanceKm) < 1
                     ? `${Math.round(Number(restaurant.distanceKm) * 1000)} m`
                     : `${Number(restaurant.distanceKm).toFixed(1).replace(/\.0$/, '')} km`
-                  : 'Nearby'}
+                  : t('nearby')}
               </span>
             </div>
             <div className="vendor-detail__stat">
-              <span>Min ₹{restaurant.minOrderValue ?? 49}</span>
+              <span>{t('minOrderShort')} ₹{restaurant.minOrderValue ?? 49}</span>
             </div>
           </div>
         </section>
@@ -316,14 +316,14 @@ const RestaurantDetailPage = () => {
               className={`vendor-detail__tab ${activeTab === 'menu' ? 'vendor-detail__tab--active' : ''}`}
               onClick={() => setActiveTab('menu')}
             >
-              Menu ({menuItems.length})
+              {t('menu')} ({menuItems.length})
             </button>
             <button
               type="button"
               className={`vendor-detail__tab ${activeTab === 'reviews' ? 'vendor-detail__tab--active' : ''}`}
               onClick={() => setActiveTab('reviews')}
             >
-              Reviews ({reviews.length})
+              {t('reviews')} ({reviews.length})
             </button>
           </div>
 
@@ -334,7 +334,7 @@ const RestaurantDetailPage = () => {
               icon={MessageSquarePlus}
               onClick={() => setIsReviewModalOpen(true)}
             >
-              Write Review
+              {t('writeReview')}
             </Button>
           )}
         </div>
@@ -349,7 +349,7 @@ const RestaurantDetailPage = () => {
                   <input
                     type="text"
                     className="vendor-detail__search-input"
-                    placeholder="Search items at this stall..."
+                    placeholder={t('searchItemsAtStall')}
                     value={menuSearch}
                     onChange={(e) => setMenuSearch(e.target.value)}
                   />
@@ -396,9 +396,9 @@ const RestaurantDetailPage = () => {
 
             {filteredMenu.length === 0 ? (
               <div className="home-empty">
-                <p className="home-empty__title">No dishes match your filter</p>
+                <p className="home-empty__title">{t('noDishesFilter')}</p>
                 <p className="home-empty__text">
-                  Try clearing search or switching categories.
+                  {t('noDishesFilterSub')}
                 </p>
                 <Button
                   variant="outline"
@@ -409,7 +409,7 @@ const RestaurantDetailPage = () => {
                     setMenuSearch('');
                   }}
                 >
-                  Reset Filters
+                  {t('resetFilters')}
                 </Button>
               </div>
             ) : (

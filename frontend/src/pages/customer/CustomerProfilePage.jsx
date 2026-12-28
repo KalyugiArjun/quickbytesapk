@@ -853,7 +853,7 @@ const CustomerProfilePage = () => {
                 <MessageSquare size={18} />
               </span>
               <span className="zprof-row-body">
-                <strong>Send Feedback</strong>
+                <strong>{t('sendFeedback')}</strong>
                 <small>Share your experience or suggest a street stall</small>
               </span>
               <ChevronRight size={17} className="zprof-row-arrow" />
@@ -883,7 +883,7 @@ const CustomerProfilePage = () => {
                 <HelpCircle size={18} />
               </span>
               <span className="zprof-row-body">
-                <strong>Help &amp; Support</strong>
+                <strong>{t('helpSupport')}</strong>
                 <small>Order assistance, refunds &amp; FAQs</small>
               </span>
               <ChevronRight size={17} className="zprof-row-arrow" />
@@ -894,7 +894,7 @@ const CustomerProfilePage = () => {
                 <Info size={18} />
               </span>
               <span className="zprof-row-body">
-                <strong>About</strong>
+                <strong>{t('aboutApp')}</strong>
                 <small>Terms, Privacy Policy &amp; App Version 1.0.0</small>
               </span>
               <ChevronRight size={17} className="zprof-row-arrow" />
@@ -912,7 +912,7 @@ const CustomerProfilePage = () => {
           }}
           className="zprof-logout-btn"
         >
-          Log out
+          {t('logOut')}
         </Button>
 
         <p className="zprof-version">TheQuickBites • Made for Indian Street Food Lovers</p>
@@ -1312,7 +1312,7 @@ const CustomerProfilePage = () => {
       <Modal
         isOpen={isNotificationsOpen}
         onClose={() => setIsNotificationsOpen(false)}
-        title={`Notifications${unreadCount > 0 ? ` (${unreadCount})` : ''}`}
+        title={`${t('notifications')}${unreadCount > 0 ? ` (${unreadCount})` : ''}`}
       >
         <div className="zprof-modal-form">
           {notifications.length > 0 && unreadCount > 0 && (
@@ -1334,7 +1334,7 @@ const CustomerProfilePage = () => {
                 cursor: 'pointer'
               }}
             >
-              <CheckCheck size={14} /> Mark all read
+              <CheckCheck size={14} /> {t('markAllRead')}
             </button>
           )}
 
@@ -1364,9 +1364,9 @@ const CustomerProfilePage = () => {
               >
                 <Bell size={22} />
               </span>
-              <strong style={{ color: '#1C1C1C', fontSize: '15px' }}>No notifications yet</strong>
+              <strong style={{ color: '#1C1C1C', fontSize: '15px' }}>{t('noNotificationsYet')}</strong>
               <small style={{ fontSize: '12px', lineHeight: 1.5 }}>
-                Order confirmations, live preparation updates, and refunds will appear here automatically.
+                {t('noNotificationsSub')}
               </small>
             </div>
           ) : (
@@ -1454,7 +1454,7 @@ const CustomerProfilePage = () => {
               cursor: 'pointer'
             }}
           >
-            <Settings size={14} /> Alert &amp; App Settings
+            <Settings size={14} /> {t('alertSettings')}
           </button>
         </div>
       </Modal>

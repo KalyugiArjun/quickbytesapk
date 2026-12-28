@@ -197,7 +197,7 @@ const SearchExplorePage = () => {
             <input
               type="text"
               className="zsearch-input"
-              placeholder="Vendor name or a dish..."
+              placeholder={t('vendorOrDishPlaceholder')}
               value={searchTerm}
               onChange={(e) => {
                 setSearchTerm(e.target.value);
@@ -225,9 +225,9 @@ const SearchExplorePage = () => {
             {recentSearches.length > 0 && (
               <section className="zsearch-section">
                 <div className="zsearch-section__head">
-                  <span className="zsearch-section__label">Your recent searches</span>
+                  <span className="zsearch-section__label">{t('recentSearches')}</span>
                   <button type="button" className="home-clear-btn" onClick={handleClearRecent}>
-                    Clear
+                    {t('clear')}
                   </button>
                 </div>
 
@@ -249,7 +249,7 @@ const SearchExplorePage = () => {
 
             <section className="zsearch-section">
               <div className="zsearch-section__head">
-                <span className="zsearch-section__label">What&apos;s on your mind?</span>
+                <span className="zsearch-section__label">{t('whatsOnMind')}</span>
               </div>
 
               {loading && categories.length === 0 ? (
@@ -293,7 +293,7 @@ const SearchExplorePage = () => {
                 onClick={() => setIsVegOnly(!isVegOnly)}
               >
                 <span className="home-veg-dot" />
-                <span>Pure Veg</span>
+                <span>{t('pureVegTag')}</span>
               </button>
 
               <select
@@ -301,10 +301,10 @@ const SearchExplorePage = () => {
                 value={priceFilter}
                 onChange={(e) => setPriceFilter(e.target.value)}
               >
-                <option value="all">Any price</option>
-                <option value="under200">Under ₹200</option>
+                <option value="all">{t('anyPrice')}</option>
+                <option value="under200">{t('under200')}</option>
                 <option value="200to400">₹200 - ₹400</option>
-                <option value="above400">Above ₹400</option>
+                <option value="above400">₹400+</option>
               </select>
 
               <select
@@ -312,23 +312,23 @@ const SearchExplorePage = () => {
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value)}
               >
-                <option value="popularity">Popular</option>
-                <option value="priceAsc">Price: Low to High</option>
-                <option value="priceDesc">Price: High to Low</option>
-                <option value="rating">Highest rated</option>
+                <option value="popularity">{t('popular')}</option>
+                <option value="priceAsc">{t('priceLowHigh')}</option>
+                <option value="priceDesc">{t('priceHighLow')}</option>
+                <option value="rating">{t('highestRated')}</option>
               </select>
 
               <button type="button" className="home-clear-btn" onClick={handleReset}>
-                All foods
+                {t('allFoods')}
               </button>
             </div>
 
             <section className="home-section" style={{ paddingTop: '4px' }}>
               <div className="home-section__header">
                 <h2 className="home-section__title">
-                  {selectedCategory !== 'All' ? `${selectedCategory} Dishes` : `Dishes for "${searchTerm}"`}
+                  {selectedCategory !== 'All' ? `${selectedCategory} ${t('dishes')}` : `${t('dishes')}: "${searchTerm}"`}
                 </h2>
-                <span className="home-section__count">{filteredDishes.length} found</span>
+                <span className="home-section__count">{filteredDishes.length} {t('found')}</span>
               </div>
 
               {filteredDishes.length > 0 ? (
