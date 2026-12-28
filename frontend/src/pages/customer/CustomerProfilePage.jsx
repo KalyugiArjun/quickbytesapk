@@ -14,7 +14,6 @@ import {
   Tag,
   Lock,
   Bell,
-  Store,
   Info,
   Copy,
   Check,
@@ -845,21 +844,6 @@ const CustomerProfilePage = () => {
         <section className="zprof-section home-reveal">
           <h3 className="zprof-section-label">{t('more')}</h3>
           <div className="zprof-list-card">
-            <button
-              type="button"
-              className="zprof-row"
-              onClick={() => navigate('/vendor/register')}
-            >
-              <span className="zprof-row-icon">
-                <Store size={18} />
-              </span>
-              <span className="zprof-row-body">
-                <strong>{t('partnerWithUs')}</strong>
-                <small>{t('stallSetup')}</small>
-              </span>
-              <ChevronRight size={17} className="zprof-row-arrow" />
-            </button>
-
             <button
               type="button"
               className="zprof-row"
