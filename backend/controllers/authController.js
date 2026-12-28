@@ -224,19 +224,26 @@ export const sendLoginOtp = async (req, res, next) => {
       (process.env.WHATSAPP_ACCESS_TOKEN || '').trim()
     );
 
+    const brandLogoUrl =
+      process.env.BRAND_LOGO_URL || 'https://quickbytesapk.vercel.app/thequickbites-logo.png';
     const dispatchEmail = () =>
       sendEmail({
         to: user.email,
         subject: `${otp} is your TheQuickBites Login OTP`,
         text: `Hi ${user.name}, your TheQuickBites login OTP is ${otp}. Valid for 5 minutes. Do not share it with anyone.`,
         html: `
-          <div style="font-family: Arial, sans-serif; background: #FAF8F3; color: #1C1C1C; padding: 24px; border-radius: 12px;">
-            <h2 style="color: #123524; margin: 0 0 8px 0;">TheQuickBites Login Verification</h2>
-            <p style="margin: 0 0 16px 0;">Hi ${user.name}, use the 6-digit OTP below to complete your login:</p>
-            <div style="font-size: 28px; font-weight: 800; letter-spacing: 6px; color: #FF8A00; background: #FFFFFF; padding: 12px 20px; border-radius: 10px; display: inline-block; border: 1px solid #EAE6DC;">
-              ${otp}
+          <div style="font-family: Arial, sans-serif; background: #FAF8F3; color: #1C1C1C; padding: 24px; border-radius: 12px; max-width: 480px; margin: 0 auto; border: 1px solid #EAE6DC;">
+            <div style="text-align: center; margin-bottom: 16px;">
+              <img src="${brandLogoUrl}" alt="TheQuickBites" width="96" height="96" style="border-radius: 16px; display: inline-block;" />
             </div>
-            <p style="font-size: 12px; color: #666666; margin-top: 16px;">This OTP is valid for 5 minutes. Do not share it with anyone.</p>
+            <h2 style="color: #123524; margin: 0 0 8px 0; text-align: center;">TheQuickBites Login Verification</h2>
+            <p style="margin: 0 0 16px 0; text-align: center;">Hi ${user.name}, use the 6-digit OTP below to complete your login:</p>
+            <div style="text-align: center;">
+              <div style="font-size: 28px; font-weight: 800; letter-spacing: 6px; color: #FF8A00; background: #FFFFFF; padding: 12px 20px; border-radius: 10px; display: inline-block; border: 1px solid #EAE6DC;">
+                ${otp}
+              </div>
+            </div>
+            <p style="font-size: 12px; color: #666666; margin-top: 16px; text-align: center;">This OTP is valid for 5 minutes. Do not share it with anyone.</p>
           </div>
         `
       });
