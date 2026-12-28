@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 import cors from 'cors';
 import morgan from 'morgan';
 import path from 'path';
+import zlib from 'zlib';
 import connectDB from './config/db.js';
 import errorHandler from './middleware/errorHandler.js';
 import {
@@ -38,8 +39,30 @@ const PORT = process.env.PORT || 5000;
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
-// Security headers & body parser
+// Security headers, lightweight gzip compression & body parser
 app.use(securityHeaders);
+app.use((req, res, next) => {
+  const acceptEncoding = req.headers['accept-encoding'] || '';
+  if (!acceptEncoding.includes('gzip')) return next();
+  const origJson = res.json.bind(res);
+  res.json = (body) => {
+    try {
+      const jsonStr = JSON.stringify(body);
+      if (jsonStr.length < 1024 || res.headersSent) {
+        return origJson(body);
+      }
+      const compressed = zlib.gzipSync(Buffer.from(jsonStr));
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Length', compressed.length);
+      return res.end(compressed);
+    } catch {
+      return origJson(body);
+    }
+  };
+  next();
+});
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 app.use(sanitizeInput);

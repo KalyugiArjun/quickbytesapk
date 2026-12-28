@@ -8,12 +8,17 @@ import MenuItem from '../models/MenuItem.js';
 // @access  Private (Vendor)
 export const getVendorAnalytics = async (req, res, next) => {
   try {
-    const restaurant = await Restaurant.findOne({ ownerId: req.user._id });
+    const restaurant = await Restaurant.findOne({ ownerId: req.user._id }).lean();
     if (!restaurant) {
       return res.status(404).json({ success: false, message: 'Restaurant not found' });
     }
 
-    const orders = await Order.find({ restaurantId: restaurant._id });
+    const [orders, totalMenuItems] = await Promise.all([
+      Order.find({ restaurantId: restaurant._id })
+        .select('orderStatus totalAmount items createdAt')
+        .lean(),
+      MenuItem.countDocuments({ restaurantId: restaurant._id })
+    ]);
     const totalOrders = orders.length;
     const completedOrders = orders.filter(o => o.orderStatus === 'delivered');
     const cancelledOrders = orders.filter(o => o.orderStatus === 'cancelled');
@@ -27,7 +32,6 @@ export const getVendorAnalytics = async (req, res, next) => {
     const netEarnings = Number((totalRevenue - commissionPaid).toFixed(2));
     const withdrawnAmount = Number(restaurant.withdrawnAmount || 0);
     const availableBalance = Math.max(0, Number((netEarnings - withdrawnAmount).toFixed(2)));
-    const totalMenuItems = await MenuItem.countDocuments({ restaurantId: restaurant._id });
 
     // Item popularity calculation
     const itemSales = {};

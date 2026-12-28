@@ -63,6 +63,7 @@ const VendorRestaurantSettings = () => {
   const [loading, setLoading] = useState(() => !cachedRest);
   const [saving, setSaving] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [showManualCoords, setShowManualCoords] = useState(false);
   const [restaurantMeta, setRestaurantMeta] = useState(() => cachedRest || null);
 
   // Storefront & HomePage Dynamic Fields
@@ -446,6 +447,9 @@ const VendorRestaurantSettings = () => {
                 onChange={(e) => setDeliveryFee(e.target.value)}
                 className="qb-field__input qb-field__input--plain"
               />
+              <small style={{ fontSize: '11px', color: '#5C625E', marginTop: '4px', display: 'block' }}>
+                Note: Checkout currently charges ₹0 extra fees (Zero Hidden Charges policy).
+              </small>
             </div>
 
             <div className="qb-field">
@@ -671,34 +675,74 @@ const VendorRestaurantSettings = () => {
             </button>
           </div>
 
-          <div className="zpartner-row-2">
-            <div className="qb-field">
-              <label className="qb-field__label">{t('gpsLatitude')}</label>
-              <input
-                type="number"
-                step="any"
-                min={-90}
-                max={90}
-                value={latitude}
-                onChange={(e) => setLatitude(e.target.value)}
-                placeholder="e.g. 26.8548"
-                className="qb-field__input qb-field__input--plain"
-              />
-            </div>
-            <div className="qb-field">
-              <label className="qb-field__label">{t('gpsLongitude')}</label>
-              <input
-                type="number"
-                step="any"
-                min={-180}
-                max={180}
-                value={longitude}
-                onChange={(e) => setLongitude(e.target.value)}
-                placeholder="e.g. 81.0017"
-                className="qb-field__input qb-field__input--plain"
-              />
-            </div>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              flexWrap: 'wrap',
+              padding: '10px 12px',
+              borderRadius: '10px',
+              background: latitude && longitude ? '#EDF5F0' : '#FFF7EB',
+              color: latitude && longitude ? '#123524' : '#9A4D00',
+              fontSize: '12px',
+              fontWeight: 600
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <CheckCircle2 size={14} />
+              {latitude && longitude
+                ? `GPS Saved (${Number(latitude).toFixed(4)}, ${Number(longitude).toFixed(4)})`
+                : 'Tap "Detect GPS" above to save your stall location'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowManualCoords((prev) => !prev)}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                color: '#123524',
+                fontSize: '12px',
+                fontWeight: 600,
+                textDecoration: 'underline',
+                cursor: 'pointer'
+              }}
+            >
+              {showManualCoords ? 'Hide' : 'Edit manually'}
+            </button>
           </div>
+
+          {showManualCoords && (
+            <div className="zpartner-row-2">
+              <div className="qb-field">
+                <label className="qb-field__label">{t('gpsLatitude')}</label>
+                <input
+                  type="number"
+                  step="any"
+                  min={-90}
+                  max={90}
+                  value={latitude}
+                  onChange={(e) => setLatitude(e.target.value)}
+                  placeholder="e.g. 26.8548"
+                  className="qb-field__input qb-field__input--plain"
+                />
+              </div>
+              <div className="qb-field">
+                <label className="qb-field__label">{t('gpsLongitude')}</label>
+                <input
+                  type="number"
+                  step="any"
+                  min={-180}
+                  max={180}
+                  value={longitude}
+                  onChange={(e) => setLongitude(e.target.value)}
+                  placeholder="e.g. 81.0017"
+                  className="qb-field__input qb-field__input--plain"
+                />
+              </div>
+            </div>
+          )}
 
           <div className="qb-field">
             <label className="qb-field__label">{t('stallName')} *</label>

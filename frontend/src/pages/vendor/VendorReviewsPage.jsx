@@ -175,7 +175,7 @@ const VendorReviewsPage = () => {
               required
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
-              placeholder="Shukriya! Aapka feedback hamare liye bahut zaroori hai..."
+              placeholder={t('yourResponse')}
               className="zcheckout-custom-textarea"
             />
           </div>

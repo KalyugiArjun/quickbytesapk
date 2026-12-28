@@ -212,6 +212,11 @@ const VendorMenuManagement = () => {
   };
 
   const handleToggleAvailability = async (itemId) => {
+    const prevItems = items;
+    // Optimistic 0ms UI toggle
+    setItems((prev) =>
+      prev.map((i) => (i._id === itemId ? { ...i, isAvailable: !i.isAvailable } : i))
+    );
     try {
       const res = await api.patch(`/menu/${itemId}/toggle-availability`);
       if (res.data?.success) {
@@ -223,6 +228,7 @@ const VendorMenuManagement = () => {
         );
       }
     } catch {
+      setItems(prevItems);
       showToast('Failed to toggle stock status', 'error');
     }
   };
@@ -480,7 +486,7 @@ const VendorMenuManagement = () => {
               required
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Swad, spices aur plate size batayein..."
+              placeholder={t('description')}
               className="zcheckout-custom-textarea"
             />
           </div>

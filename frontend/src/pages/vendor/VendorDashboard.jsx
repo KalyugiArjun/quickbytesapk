@@ -92,15 +92,20 @@ const VendorDashboard = () => {
 
   const handleToggleSetting = async (field, label) => {
     if (!restaurant) return;
+    const prevVal = restaurant[field];
+    const nextVal = !prevVal;
+    // Optimistic 0ms UI toggle
+    setRestaurant((prev) => (prev ? { ...prev, [field]: nextVal } : prev));
     setTogglingField(field);
     try {
-      const nextVal = !restaurant[field];
       const res = await api.put('/restaurants/vendor/me', { [field]: nextVal });
       if (res.data?.success) {
         setRestaurant(res.data.restaurant);
         showToast(`${label} ${nextVal ? 'ON' : 'OFF'}`, nextVal ? 'success' : 'info');
       }
     } catch {
+      // Revert optimistic update on failure
+      setRestaurant((prev) => (prev ? { ...prev, [field]: prevVal } : prev));
       showToast(`Failed to update ${label}`, 'error');
     } finally {
       setTogglingField('');
@@ -108,13 +113,19 @@ const VendorDashboard = () => {
   };
 
   const handleQuickStatusUpdate = async (orderId, newStatus) => {
+    const prevOrders = orders;
+    // Optimistic 0ms UI update
+    setOrders((list) =>
+      list.map((o) => (o._id === orderId ? { ...o, orderStatus: newStatus } : o))
+    );
     try {
       const res = await api.patch(`/orders/${orderId}/status`, { status: newStatus });
       if (res.data?.success) {
-        showToast(`Order updated to ${newStatus.replace('_', ' ')}`, 'success');
+        showToast(`Order updated to ${newStatus.replace(/_/g, ' ')}`, 'success');
         fetchDashboardData(false);
       }
     } catch {
+      setOrders(prevOrders);
       showToast('Failed to update status', 'error');
     }
   };
@@ -452,13 +463,40 @@ const VendorDashboard = () => {
                       </Button>
                     )}
                     {order.orderStatus === 'preparing' && (
-                      <Button
-                        variant="success"
-                        size="sm"
-                        onClick={() => handleQuickStatusUpdate(order._id, 'out_for_delivery')}
-                      >
-                        {t('dispatch')}
-                      </Button>
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleQuickStatusUpdate(order._id, 'ready')}
+                        >
+                          {t('statusReady')}
+                        </Button>
+                        <Button
+                          variant="success"
+                          size="sm"
+                          onClick={() => handleQuickStatusUpdate(order._id, 'out_for_delivery')}
+                        >
+                          {t('dispatch')}
+                        </Button>
+                      </div>
+                    )}
+                    {order.orderStatus === 'ready' && (
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <Button
+                          variant="success"
+                          size="sm"
+                          onClick={() => handleQuickStatusUpdate(order._id, 'out_for_delivery')}
+                        >
+                          {t('dispatch')}
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => handleQuickStatusUpdate(order._id, 'delivered')}
+                        >
+                          {t('statusDelivered')}
+                        </Button>
+                      </div>
                     )}
                     {order.orderStatus === 'out_for_delivery' && (
                       <Button

@@ -250,7 +250,7 @@ export const requestVendorPayout = async (req, res, next) => {
       payoutId: `PAY-${Math.floor(1000 + Math.random() * 9000)}`,
       amount: Number(requestedAmount.toFixed(2)),
       accountLabel,
-      status: 'Settled',
+      status: 'Pending',
       createdAt: new Date()
     };
 

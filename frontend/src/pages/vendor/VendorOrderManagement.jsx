@@ -21,6 +21,26 @@ const STATUS_TABS = [
   { key: 'cancelled', labelKey: 'statusCancelled' }
 ];
 
+const ALLOWED_NEXT_STATUSES = {
+  placed: ['confirmed', 'cancelled'],
+  confirmed: ['preparing', 'cancelled'],
+  preparing: ['ready', 'out_for_delivery', 'cancelled'],
+  ready: ['out_for_delivery', 'delivered'],
+  out_for_delivery: ['delivered'],
+  delivered: [],
+  cancelled: []
+};
+
+const STATUS_LABEL_KEYS = {
+  placed: 'statusPlaced',
+  confirmed: 'statusConfirmed',
+  preparing: 'statusPreparing',
+  ready: 'statusReady',
+  out_for_delivery: 'statusOutForDelivery',
+  delivered: 'statusDelivered',
+  cancelled: 'statusCancelled'
+};
+
 const VendorOrderManagement = () => {
   const { showToast } = useToast();
   const { t } = useLanguage();
@@ -52,16 +72,30 @@ const VendorOrderManagement = () => {
   }, []);
 
   const handleUpdateStatus = async (orderId, newStatus) => {
+    const prevOrders = orders;
+    // Optimistic 0ms UI update
+    setOrders((list) =>
+      list.map((o) => (o._id === orderId ? { ...o, orderStatus: newStatus } : o))
+    );
+    if (selectedOrder && selectedOrder._id === orderId) {
+      setSelectedOrder((prev) => (prev ? { ...prev, orderStatus: newStatus } : prev));
+    }
     try {
       const res = await api.patch(`/orders/${orderId}/status`, { status: newStatus });
       if (res.data?.success) {
-        showToast(`Order marked ${newStatus.replace('_', ' ')}`, 'success');
-        fetchOrders();
-        if (selectedOrder && selectedOrder._id === orderId) {
-          setSelectedOrder(res.data.order);
+        showToast(`Order marked ${newStatus.replace(/_/g, ' ')}`, 'success');
+        if (res.data.order) {
+          setOrders((list) =>
+            list.map((o) => (o._id === orderId ? { ...o, ...res.data.order } : o))
+          );
+          if (selectedOrder && selectedOrder._id === orderId) {
+            setSelectedOrder(res.data.order);
+          }
         }
       }
     } catch (err) {
+      // Revert optimistic update on failure
+      setOrders(prevOrders);
       showToast(err.response?.data?.message || 'Failed to update status', 'error');
     }
   };
@@ -166,19 +200,31 @@ const VendorOrderManagement = () => {
                         {t('accept')}
                       </Button>
                     </div>
+                  ) : (ALLOWED_NEXT_STATUSES[order.orderStatus] || []).length === 0 ? (
+                    <span
+                      style={{
+                        flex: 1,
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        color: order.orderStatus === 'delivered' ? '#16A34A' : '#DC2626'
+                      }}
+                    >
+                      {t(STATUS_LABEL_KEYS[order.orderStatus] || 'status')}
+                    </span>
                   ) : (
                     <select
                       value={order.orderStatus}
                       onChange={(e) => handleUpdateStatus(order._id, e.target.value)}
                       className="zvendor-status-select"
                     >
-                      <option value="placed">{t('statusPlaced')}</option>
-                      <option value="confirmed">{t('statusConfirmed')}</option>
-                      <option value="preparing">{t('statusPreparing')}</option>
-                      <option value="ready">{t('statusReady')}</option>
-                      <option value="out_for_delivery">{t('statusOutForDelivery')}</option>
-                      <option value="delivered">{t('statusDelivered')}</option>
-                      <option value="cancelled">{t('statusCancelled')}</option>
+                      <option value={order.orderStatus}>
+                        {t(STATUS_LABEL_KEYS[order.orderStatus] || 'status')}
+                      </option>
+                      {(ALLOWED_NEXT_STATUSES[order.orderStatus] || []).map((nextKey) => (
+                        <option key={nextKey} value={nextKey}>
+                          → {t(STATUS_LABEL_KEYS[nextKey] || nextKey)}
+                        </option>
+                      ))}
                     </select>
                   )}
 
