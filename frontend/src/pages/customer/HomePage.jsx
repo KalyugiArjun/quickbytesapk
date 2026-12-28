@@ -132,6 +132,7 @@ const HomePage = () => {
   const [sortBy, setSortBy] = useState('recommended');
   const [searchVal, setSearchVal] = useState('');
   const [detailDish, setDetailDish] = useState(null);
+  const [avatarError, setAvatarError] = useState(false);
   const [cartBarDismissed, setCartBarDismissed] = useState(false);
   const hideOrderAgainKey = `quickbite_hide_reorder_${user?._id || 'guest'}`;
   const [hideOrderAgain, setHideOrderAgain] = useState(() => {
@@ -167,6 +168,10 @@ const HomePage = () => {
       // Ignore storage errors
     }
   };
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [user?.avatar]);
 
   useEffect(() => {
     if (itemCount === 0) setCartBarDismissed(false);
@@ -572,8 +577,27 @@ const HomePage = () => {
                   className="home-mobile-account-btn"
                   onClick={() => navigate(isAuthenticated ? '/profile' : '/login')}
                   aria-label="Account"
+                  style={{ overflow: 'hidden', padding: 0 }}
                 >
-                  <User size={18} />
+                  {isAuthenticated &&
+                  user?.avatar &&
+                  !avatarError &&
+                  !user.avatar.includes('photo-1534528741775-53994a69daeb') ? (
+                    <img
+                      src={user.avatar}
+                      alt={user?.name || 'Account'}
+                      onError={() => setAvatarError(true)}
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                        borderRadius: '50%',
+                        display: 'block'
+                      }}
+                    />
+                  ) : (
+                    <User size={18} />
+                  )}
                 </button>
               </div>
             </div>
