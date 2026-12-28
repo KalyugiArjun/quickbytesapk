@@ -175,6 +175,15 @@ const LoginPage = () => {
   const handleSocialAuth = (provider) => {
     setErrorMsg('');
     if (provider === 'Google') {
+      // Prevent broken Google GSI popup blank screen (gsi/transform) inside Capacitor native APK
+      const isNativeApp = Boolean(window.Capacitor?.isNativePlatform?.());
+      if (isNativeApp) {
+        const msg = 'Please log in with Email & OTP in the mobile app. Google Sign-In is available on web.';
+        setErrorMsg(msg);
+        showToast(msg, 'info');
+        return;
+      }
+
       const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
       if (clientId && window.google?.accounts?.oauth2) {
         const tokenClient = window.google.accounts.oauth2.initTokenClient({
