@@ -46,6 +46,9 @@ import AdminReviewsComplaints from './pages/admin/AdminReviewsComplaints';
 import AdminReportsAnalytics from './pages/admin/AdminReportsAnalytics';
 import AdminAdminsPermissions from './pages/admin/AdminAdminsPermissions';
 import AdminSettings from './pages/admin/AdminSettings';
+import AdminLoginPage from './pages/admin/AdminLoginPage';
+
+const ADMIN_LOGIN_PATH = import.meta.env.VITE_ADMIN_LOGIN_PATH || '/qb-admin-portal';
 
 // Auth Pages
 import LoginPage from './pages/auth/LoginPage';
@@ -67,7 +70,8 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+    const targetLogin = location.pathname.startsWith('/admin') ? ADMIN_LOGIN_PATH : '/login';
+    return <Navigate to={targetLogin} state={{ from: location.pathname }} replace />;
   }
 
   if (allowedRoles && !allowedRoles.includes(user.role)) {
@@ -131,10 +135,14 @@ function App() {
     location.pathname === '/login' ||
     location.pathname === '/register' ||
     location.pathname === '/vendor/register' ||
+    location.pathname === ADMIN_LOGIN_PATH ||
     location.pathname.startsWith('/reset-password');
   const hideChrome = isSplashOrOnboarding || isAuthPage;
   const [showLaunchSplash, setShowLaunchSplash] = useState(
-    () => !isSplashOrOnboarding && !sessionStorage.getItem('tqb_splash_seen')
+    () =>
+      !isSplashOrOnboarding &&
+      location.pathname !== ADMIN_LOGIN_PATH &&
+      !sessionStorage.getItem('tqb_splash_seen')
   );
 
   useEffect(() => {
@@ -308,6 +316,7 @@ function App() {
 
           {/* Auth Routes */}
           <Route path="/login" element={<LoginPage />} />
+          <Route path={ADMIN_LOGIN_PATH} element={<AdminLoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/vendor/register" element={<VendorRegisterPage />} />
           <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
