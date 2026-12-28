@@ -2,6 +2,7 @@ import User from '../models/User.js';
 import Restaurant from '../models/Restaurant.js';
 import Feedback from '../models/Feedback.js';
 import { sendEmail } from '../utils/emailService.js';
+import { sendWhatsAppMessage } from '../utils/whatsappService.js';
 import { isValidCoordinates } from '../utils/geo.js';
 import crypto from 'crypto';
 
@@ -211,25 +212,35 @@ export const sendLoginOtp = async (req, res, next) => {
     user.loginOtpExpire = new Date(Date.now() + 10 * 60 * 1000);
     await user.save({ validateBeforeSave: false });
 
-    const emailResult = await sendEmail({
-      to: user.email,
-      subject: `${otp} is your TheQuickBites Login OTP`,
-      html: `
-        <div style="font-family: Arial, sans-serif; background: #FAF8F3; color: #1C1C1C; padding: 24px; border-radius: 12px;">
-          <h2 style="color: #123524; margin: 0 0 8px 0;">TheQuickBites Login Verification</h2>
-          <p style="margin: 0 0 16px 0;">Hi ${user.name}, use the 6-digit OTP below to complete your login:</p>
-          <div style="font-size: 28px; font-weight: 800; letter-spacing: 6px; color: #FF8A00; background: #FFFFFF; padding: 12px 20px; border-radius: 10px; display: inline-block; border: 1px solid #EAE6DC;">
-            ${otp}
+    const [emailResult, whatsappResult] = await Promise.all([
+      sendEmail({
+        to: user.email,
+        subject: `${otp} is your TheQuickBites Login OTP`,
+        text: `Hi ${user.name}, your TheQuickBites login OTP is ${otp}. Valid for 10 minutes. Do not share it with anyone.`,
+        html: `
+          <div style="font-family: Arial, sans-serif; background: #FAF8F3; color: #1C1C1C; padding: 24px; border-radius: 12px;">
+            <h2 style="color: #123524; margin: 0 0 8px 0;">TheQuickBites Login Verification</h2>
+            <p style="margin: 0 0 16px 0;">Hi ${user.name}, use the 6-digit OTP below to complete your login:</p>
+            <div style="font-size: 28px; font-weight: 800; letter-spacing: 6px; color: #FF8A00; background: #FFFFFF; padding: 12px 20px; border-radius: 10px; display: inline-block; border: 1px solid #EAE6DC;">
+              ${otp}
+            </div>
+            <p style="font-size: 12px; color: #666666; margin-top: 16px;">This OTP is valid for 10 minutes. Do not share it with anyone.</p>
           </div>
-          <p style="font-size: 12px; color: #666666; margin-top: 16px;">This OTP is valid for 10 minutes. Do not share it with anyone.</p>
-        </div>
-      `
-    });
+        `
+      }),
+      user.phone
+        ? sendWhatsAppMessage({
+            to: user.phone,
+            message: `*TheQuickBites Login OTP*\n\nHi ${user.name}, your 6-digit OTP is: *${otp}*\nValid for 10 minutes. Do not share it with anyone.`
+          })
+        : Promise.resolve({ success: false, skipped: true })
+    ]);
 
-    if (!emailResult.success) {
+    const realWhatsappSent = Boolean(whatsappResult?.success && !whatsappResult?.mocked);
+    if (!emailResult.success && !realWhatsappSent) {
       return res.status(502).json({
         success: false,
-        message: 'Failed to send OTP email. Please check SMTP credentials in backend/.env.'
+        message: 'Failed to send OTP. Please configure BREVO_API_KEY, RESEND_API_KEY or SMTP credentials on Render/backend.'
       });
     }
 
@@ -239,11 +250,16 @@ export const sendLoginOtp = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
-      mocked: Boolean(emailResult.mocked),
-      devOtp: emailResult.mocked && process.env.NODE_ENV !== 'production' ? otp : undefined,
-      message: emailResult.mocked
-        ? `SMTP not configured in backend/.env. Dev OTP: ${otp}`
-        : '6-digit OTP sent to your email!',
+      mocked: Boolean(emailResult.mocked && !realWhatsappSent),
+      devOtp: emailResult.mocked && !realWhatsappSent && process.env.NODE_ENV !== 'production' ? otp : undefined,
+      message:
+        emailResult.mocked && !realWhatsappSent
+          ? `Email/WhatsApp not configured yet. Dev OTP: ${otp}`
+          : realWhatsappSent && !emailResult.success
+          ? '6-digit OTP sent to your WhatsApp!'
+          : realWhatsappSent
+          ? '6-digit OTP sent to your Email & WhatsApp!'
+          : '6-digit OTP sent to your email!',
       email: user.email
     });
   } catch (err) {

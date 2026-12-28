@@ -6,6 +6,7 @@ import Notification from '../models/Notification.js';
 import Coupon from '../models/Coupon.js';
 import LedgerEntry from '../models/LedgerEntry.js';
 import { sendEmail } from '../utils/emailService.js';
+import { sendWhatsAppMessage } from '../utils/whatsappService.js';
 import jwt from 'jsonwebtoken';
 import { registerSseClient, pushOrderEventToUser } from '../utils/realtimeHub.js';
 import { runInTransaction } from '../utils/dbTransaction.js';
@@ -345,25 +346,69 @@ export const createOrder = async (req, res, next) => {
       order: hydratedNewOrder || order
     });
 
-    // Send confirmation email
+    // Build readable item list once for Email & WhatsApp
+    const itemsSummaryText = (order.items || [])
+      .map((i) => `${i.name} x${i.quantity}`)
+      .join(', ');
+    const customerPhone = deliveryAddress?.phone || req.user.phone || '';
+    const vendorOwner = await User.findById(restaurant.ownerId).select('name email phone').lean();
+    const vendorEmail = vendorOwner?.email || restaurant.email || '';
+    const vendorPhone = restaurant.phone || vendorOwner?.phone || '';
+
+    // 1. Customer confirmation: Email + WhatsApp
     sendEmail({
       to: req.user.email,
-      subject: `Order Confirmed: ${orderNumber} - Khaao Pio Moj Karo!`,
+      subject: `Order Confirmed: #${orderNumber} - TheQuickBites`,
+      text: `Hi ${req.user.name}, your order #${orderNumber} from ${restaurant.name} for Rs.${serverTotalAmount.toFixed(2)} is confirmed! Items: ${itemsSummaryText}.`,
       html: `
-        <div style="font-family: Arial, sans-serif; background: #111; color: #fff; padding: 20px; border-radius: 8px;">
-          <h2 style="color: #FF7900;">QuickBite - Order Confirmed!</h2>
+        <div style="font-family: Arial, sans-serif; background: #FAF8F3; color: #1C1C1C; padding: 24px; border-radius: 12px;">
+          <h2 style="color: #123524; margin: 0 0 8px 0;">TheQuickBites - Order Confirmed</h2>
           <p>Hi ${req.user.name},</p>
-          <p>Thank you for ordering with <strong>QuickBite</strong>! Your delicious meal from <strong>${restaurant.name}</strong> is being processed.</p>
-          <hr style="border-color: #333;" />
-          <p><strong>Order Number:</strong> ${orderNumber}</p>
-          <p><strong>Total Amount:</strong> ₹${serverTotalAmount.toFixed(2)}</p>
-          <p><strong>Delivery Address:</strong> ${deliveryAddress.street}, ${deliveryAddress.city}</p>
-          <p><strong>Estimated Delivery:</strong> ~${restaurant.deliveryTimeMinutes || 30} mins</p>
-          <br />
-          <p style="color: #FF7900; font-weight: bold;">Khaao Pio Moj Karo!</p>
+          <p>Your order from <strong>${restaurant.name}</strong> has been placed successfully.</p>
+          <hr style="border: none; border-top: 1px solid #EAE6DC; margin: 16px 0;" />
+          <p><strong>Order Number:</strong> #${orderNumber}</p>
+          <p><strong>Items:</strong> ${itemsSummaryText}</p>
+          <p><strong>Total Amount:</strong> ₹${serverTotalAmount.toFixed(2)} (${safePaymentMethod})</p>
+          <p><strong>Address:</strong> ${deliveryAddress.street}, ${deliveryAddress.city}</p>
+          <p><strong>Estimated Time:</strong> ~${restaurant.deliveryTimeMinutes || 15} mins</p>
         </div>
       `
     }).catch(console.error);
+
+    if (customerPhone) {
+      sendWhatsAppMessage({
+        to: customerPhone,
+        message: `*TheQuickBites Order Confirmed* ✅\n\nOrder: *#${orderNumber}*\nStall: ${restaurant.name}\nItems: ${itemsSummaryText}\nTotal: *₹${serverTotalAmount.toFixed(2)}* (${safePaymentMethod})\nAddress: ${deliveryAddress.street}, ${deliveryAddress.city}\n\nThank you for ordering!`
+      }).catch(console.error);
+    }
+
+    // 2. Vendor new order alert: Email + WhatsApp
+    if (vendorEmail) {
+      sendEmail({
+        to: vendorEmail,
+        subject: `NEW ORDER #${orderNumber} (₹${serverTotalAmount.toFixed(0)}) - ${restaurant.name}`,
+        text: `New order #${orderNumber} received at ${restaurant.name}! Items: ${itemsSummaryText}. Total: Rs.${serverTotalAmount.toFixed(2)} (${safePaymentMethod}). Customer: ${req.user.name} (${customerPhone}). Open Vendor Studio to Accept.`,
+        html: `
+          <div style="font-family: Arial, sans-serif; background: #FAF8F3; color: #1C1C1C; padding: 24px; border-radius: 12px;">
+            <h2 style="color: #FF8A00; margin: 0 0 8px 0;">New Order Received - #${orderNumber}</h2>
+            <p>Hi ${vendorOwner?.name || restaurant.name},</p>
+            <p>A new order is waiting for your confirmation in <strong>Vendor Studio</strong>.</p>
+            <hr style="border: none; border-top: 1px solid #EAE6DC; margin: 16px 0;" />
+            <p><strong>Items:</strong> ${itemsSummaryText}</p>
+            <p><strong>Total Amount:</strong> ₹${serverTotalAmount.toFixed(2)} (${safePaymentMethod})</p>
+            <p><strong>Customer:</strong> ${req.user.name}${customerPhone ? ` • ${customerPhone}` : ''}</p>
+            <p><strong>Address:</strong> ${deliveryAddress.street}, ${deliveryAddress.city}</p>
+          </div>
+        `
+      }).catch(console.error);
+    }
+
+    if (vendorPhone) {
+      sendWhatsAppMessage({
+        to: vendorPhone,
+        message: `*NEW ORDER ALERT* 🔔\n\nOrder: *#${orderNumber}*\nStall: ${restaurant.name}\nItems: ${itemsSummaryText}\nTotal: *₹${serverTotalAmount.toFixed(2)}* (${safePaymentMethod})\nCustomer: ${req.user.name}${customerPhone ? ` (${customerPhone})` : ''}\nAddress: ${deliveryAddress.street}\n\nPlease open Vendor Studio and Accept the order!`
+      }).catch(console.error);
+    }
 
     res.status(201).json({
       success: true,
@@ -578,6 +623,38 @@ export const updateOrderStatus = async (req, res, next) => {
       });
     }
 
+    // Notify Customer via Email + WhatsApp on every status change
+    const custUser = populatedUpdatedOrder?.customerId;
+    const stallName = populatedUpdatedOrder?.restaurantId?.name || 'TheQuickBites Stall';
+    const statusLabel = status.replace(/_/g, ' ').toUpperCase();
+    const cancelNote = status === 'cancelled' && order.cancellationReason ? `\nReason: ${order.cancellationReason}` : '';
+    const refundNote = order.paymentStatus === 'refunded' ? '\nWallet refund has been credited automatically.' : '';
+
+    if (custUser?.email) {
+      sendEmail({
+        to: custUser.email,
+        subject: `Order #${order.orderNumber} is now ${statusLabel} - TheQuickBites`,
+        text: `Hi ${custUser.name || 'Customer'}, your order #${order.orderNumber} from ${stallName} is now ${statusLabel}.${cancelNote}${refundNote}`,
+        html: `
+          <div style="font-family: Arial, sans-serif; background: #FAF8F3; color: #1C1C1C; padding: 24px; border-radius: 12px;">
+            <h2 style="color: #123524; margin: 0 0 8px 0;">Order #${order.orderNumber} — ${statusLabel}</h2>
+            <p>Hi ${custUser.name || 'Customer'},</p>
+            <p>Your order from <strong>${stallName}</strong> has been updated to <strong>${statusLabel}</strong>.</p>
+            ${status === 'cancelled' && order.cancellationReason ? `<p><strong>Reason:</strong> ${order.cancellationReason}</p>` : ''}
+            ${order.paymentStatus === 'refunded' ? `<p style="color: #16A34A;"><strong>Wallet Refund:</strong> ₹${Number(order.totalAmount || 0).toFixed(2)} refunded automatically.</p>` : ''}
+          </div>
+        `
+      }).catch(console.error);
+    }
+
+    const custPhone = order.deliveryAddress?.phone || custUser?.phone || '';
+    if (custPhone) {
+      sendWhatsAppMessage({
+        to: custPhone,
+        message: `*TheQuickBites Order Update*\n\nOrder: *#${order.orderNumber}*\nStall: ${stallName}\nStatus: *${statusLabel}*${cancelNote}${refundNote}`
+      }).catch(console.error);
+    }
+
     res.status(200).json({
       success: true,
       message: `Order status updated to ${status}`,
@@ -719,6 +796,42 @@ export const cancelOrder = async (req, res, next) => {
         order: populatedCancelled || order,
         status: 'cancelled'
       });
+    }
+
+    // Notify both Vendor & Customer on cancellation (Email + WhatsApp)
+    const cUser = populatedCancelled?.customerId;
+    const cRest = populatedCancelled?.restaurantId;
+    const cVendor = restOwner ? await User.findById(restOwner).select('email phone name').lean() : null;
+    const vEmail = cVendor?.email || '';
+    const vPhone = cRest?.phone || cVendor?.phone || '';
+    const cReason = order.cancellationReason || 'Cancelled by customer';
+
+    if (vEmail) {
+      sendEmail({
+        to: vEmail,
+        subject: `Order #${order.orderNumber} Cancelled - ${cRest?.name || 'TheQuickBites'}`,
+        text: `Order #${order.orderNumber} was cancelled. Reason: ${cReason}.`
+      }).catch(console.error);
+    }
+    if (vPhone) {
+      sendWhatsAppMessage({
+        to: vPhone,
+        message: `*Order Cancelled* ❌\n\nOrder: *#${order.orderNumber}*\nReason: ${cReason}\nPlease do not prepare this order.`
+      }).catch(console.error);
+    }
+    if (cUser?.email) {
+      sendEmail({
+        to: cUser.email,
+        subject: `Order #${order.orderNumber} Cancelled - TheQuickBites`,
+        text: `Your order #${order.orderNumber} has been cancelled. Reason: ${cReason}.${order.paymentStatus === 'refunded' ? ' Wallet refund credited.' : ''}`
+      }).catch(console.error);
+    }
+    const cPhone = order.deliveryAddress?.phone || cUser?.phone || '';
+    if (cPhone) {
+      sendWhatsAppMessage({
+        to: cPhone,
+        message: `*Order Cancelled*\n\nOrder: *#${order.orderNumber}*\nReason: ${cReason}${order.paymentStatus === 'refunded' ? '\nWallet refund credited automatically.' : ''}`
+      }).catch(console.error);
     }
 
     res.status(200).json({
