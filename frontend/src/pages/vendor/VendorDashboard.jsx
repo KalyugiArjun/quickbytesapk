@@ -27,6 +27,8 @@ import Badge from '../../components/common/Badge';
 import Button from '../../components/common/Button';
 import Modal from '../../components/common/Modal';
 import RestaurantCard from '../../components/common/RestaurantCard';
+import LanguageSwitcher from '../../components/common/LanguageSwitcher';
+import { useLanguage } from '../../context/LanguageContext';
 import { Skeleton } from '../../components/common/Skeleton';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
@@ -35,6 +37,7 @@ import { playSingleVendorAlertBurst } from '../../utils/soundAlerts';
 
 const VendorDashboard = () => {
   const { showToast } = useToast();
+  const { t } = useLanguage();
   const { logout } = useAuth();
   const { handleAcceptAndPrepare, handleRejectOrder } = useLiveOrders() || {};
   const navigate = useNavigate();
@@ -191,20 +194,23 @@ const VendorDashboard = () => {
         </button>
 
         <h1 className="zprof-mobile-title">
-          Vendor <span className="zprof-title-accent">Studio</span>
+          {t('vendorStudio')}
         </h1>
 
-        <button
-          type="button"
-          className="zvendor-logout-pill"
-          onClick={() => {
-            logout();
-            navigate('/login');
-          }}
-          aria-label="Log out"
-        >
-          <LogOut size={16} />
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+          <LanguageSwitcher compact />
+          <button
+            type="button"
+            className="zvendor-logout-pill"
+            onClick={() => {
+              logout();
+              navigate('/login');
+            }}
+            aria-label="Log out"
+          >
+            <LogOut size={16} />
+          </button>
+        </div>
       </div>
 
       <div className="container zsubpage-container home-stagger-grid">

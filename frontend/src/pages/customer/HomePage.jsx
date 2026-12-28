@@ -28,6 +28,8 @@ import { useLocationContext } from '../../context/LocationContext';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useToast } from '../../context/ToastContext';
+import { useLanguage } from '../../context/LanguageContext';
+import LanguageSwitcher from '../../components/common/LanguageSwitcher';
 
 const SEARCH_PROMPTS = [
   'Search "Masala Maggi"...',
@@ -76,6 +78,7 @@ const HomePage = () => {
   const { isAuthenticated, user } = useAuth();
   const { itemCount, subtotal, isCartOpen, setIsCartOpen, addToCart } = useCart();
   const { showToast } = useToast();
+  const { t } = useLanguage();
 
   const [restaurants, setRestaurants] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -528,7 +531,7 @@ const HomePage = () => {
                 <MapPin size={20} className="home-location-icon" />
                 <span className="home-location-text">
                   <span className="home-location-label">
-                    Deliver to{coordinates ? ` • ${coordinates.lat.toFixed(4)}, ${coordinates.lng.toFixed(4)}` : ''}
+                    {t('deliverTo')}{coordinates ? ` • ${coordinates.lat.toFixed(4)}, ${coordinates.lng.toFixed(4)}` : ''}
                   </span>
                   <span className="home-location-value">
                     {currentLocation || 'Select location'}
@@ -537,14 +540,17 @@ const HomePage = () => {
                 </span>
               </button>
 
-              <button
-                type="button"
-                className="home-mobile-account-btn"
-                onClick={() => navigate(isAuthenticated ? '/profile' : '/login')}
-                aria-label="Account"
-              >
-                <User size={18} />
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                <LanguageSwitcher compact />
+                <button
+                  type="button"
+                  className="home-mobile-account-btn"
+                  onClick={() => navigate(isAuthenticated ? '/profile' : '/login')}
+                  aria-label="Account"
+                >
+                  <User size={18} />
+                </button>
+              </div>
             </div>
 
             <div className="home-search-row">
@@ -1033,7 +1039,7 @@ const HomePage = () => {
         <section className="home-section home-section--band home-reveal">
           <div className="home-section__header">
             <h2 className="home-section__title">
-              {selectedCategory ? `${selectedCategory} Vendors` : 'Vendors Near You'}
+              {selectedCategory ? `${selectedCategory} Vendors` : t('vendorsNearYou')}
             </h2>
             <span className="home-section__count">
               {filteredRestaurants.length} {filteredRestaurants.length === 1 ? 'vendor' : 'vendors'}

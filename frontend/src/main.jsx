@@ -9,25 +9,28 @@ import { CartProvider } from './context/CartContext';
 import { ToastProvider } from './context/ToastContext';
 import { WishlistProvider } from './context/WishlistContext';
 import { LocationProvider } from './context/LocationContext';
+import { LanguageProvider } from './context/LanguageContext';
 import ErrorBoundary from './components/common/ErrorBoundary';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ErrorBoundary>
       <BrowserRouter>
-        <ToastProvider>
-          <AuthProvider>
-            <LiveOrderProvider>
-              <CartProvider>
-                <WishlistProvider>
-                  <LocationProvider>
-                    <App />
-                  </LocationProvider>
-                </WishlistProvider>
-              </CartProvider>
-            </LiveOrderProvider>
-          </AuthProvider>
-        </ToastProvider>
+        <LanguageProvider>
+          <ToastProvider>
+            <AuthProvider>
+              <LiveOrderProvider>
+                <CartProvider>
+                  <WishlistProvider>
+                    <LocationProvider>
+                      <App />
+                    </LocationProvider>
+                  </WishlistProvider>
+                </CartProvider>
+              </LiveOrderProvider>
+            </AuthProvider>
+          </ToastProvider>
+        </LanguageProvider>
       </BrowserRouter>
     </ErrorBoundary>
   </React.StrictMode>

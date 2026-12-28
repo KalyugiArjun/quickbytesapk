@@ -6480,12 +6480,12 @@ body:has(.qb-modal-overlay, .qb-dish-overlay, .qb-drawer-overlay) {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 14px;
+  padding: calc(max(14px, env(safe-area-inset-top, 0px)) + 4px) 16px 14px;
   background: #FFFFFF;
   border-bottom: 1px solid #EAE6DC;
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: 60;
 }
 
 @media (min-width: 1024px) {
@@ -7945,12 +7945,12 @@ body:has(.qb-modal-overlay, .qb-dish-overlay, .qb-drawer-overlay) {
   background: #0C2418;
 }
 
-/* Saved & Orders Shared Subpage Shell */
+/* Saved & Orders Shared Subpage Shell (clip keeps position: sticky working!) */
 .zsubpage {
   min-height: 100vh;
   background: #FAF8F3;
   padding-bottom: 100px;
-  overflow-x: hidden;
+  overflow-x: clip;
   width: 100%;
 }
 

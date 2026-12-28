@@ -16,20 +16,22 @@ import {
 } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 
 const BottomNav = () => {
   const { itemCount, isCartOpen, setIsCartOpen } = useCart();
   const { isAuthenticated, role } = useAuth();
+  const { t } = useLanguage();
   const location = useLocation();
   const navigate = useNavigate();
 
   if (role === 'vendor') {
     const vendorItems = [
-      { to: '/vendor/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { to: '/vendor/orders', label: 'Orders', icon: ClipboardList },
-      { to: '/vendor/menu', label: 'Menu', icon: UtensilsCrossed },
-      { to: '/vendor/earnings', label: 'Earnings', icon: Wallet },
-      { to: '/vendor/settings', label: 'Kitchen', icon: Settings }
+      { to: '/vendor/dashboard', label: t('dashboard'), icon: LayoutDashboard },
+      { to: '/vendor/orders', label: t('orders'), icon: ClipboardList },
+      { to: '/vendor/menu', label: t('menu'), icon: UtensilsCrossed },
+      { to: '/vendor/earnings', label: t('earnings'), icon: Wallet },
+      { to: '/vendor/settings', label: t('kitchen'), icon: Settings }
     ];
 
     return (
@@ -94,7 +96,7 @@ const BottomNav = () => {
         className={`qb-bottom-nav__item ${isHome ? 'qb-bottom-nav__item--active' : ''}`}
       >
         <Home size={20} strokeWidth={1.75} />
-        <span>Home</span>
+        <span>{t('home')}</span>
       </NavLink>
 
       <button
@@ -106,7 +108,7 @@ const BottomNav = () => {
           <ShoppingBag size={20} strokeWidth={1.75} />
           {itemCount > 0 && <span className="qb-bottom-nav__badge">{itemCount}</span>}
         </span>
-        <span>Cart</span>
+        <span>{t('cart')}</span>
       </button>
 
       <NavLink
@@ -115,7 +117,7 @@ const BottomNav = () => {
         className={`qb-bottom-nav__item ${isWishlist ? 'qb-bottom-nav__item--active' : ''}`}
       >
         <Heart size={20} strokeWidth={1.75} />
-        <span>Saved</span>
+        <span>{t('saved')}</span>
       </NavLink>
 
       <button
@@ -127,7 +129,7 @@ const BottomNav = () => {
         }}
       >
         <ReceiptText size={20} strokeWidth={1.75} />
-        <span>Orders</span>
+        <span>{t('orders')}</span>
       </button>
 
       <NavLink
@@ -136,7 +138,7 @@ const BottomNav = () => {
         className={`qb-bottom-nav__item ${isProfile ? 'qb-bottom-nav__item--active' : ''}`}
       >
         <User size={20} strokeWidth={1.75} />
-        <span>Account</span>
+        <span>{t('account')}</span>
       </NavLink>
     </nav>
   );

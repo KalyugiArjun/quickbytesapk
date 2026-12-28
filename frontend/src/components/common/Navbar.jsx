@@ -12,6 +12,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import Badge from './Badge';
+import LanguageSwitcher from './LanguageSwitcher';
 
 const Navbar = () => {
   const { user, role, logout, isAuthenticated } = useAuth();
@@ -117,6 +118,8 @@ const Navbar = () => {
               <span>Admin</span>
             </Link>
           )}
+
+          <LanguageSwitcher compact />
 
           <div className="qb-navbar__dropdown-wrap" ref={profileRef}>
             {isAuthenticated ? (
