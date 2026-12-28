@@ -15,7 +15,8 @@ export const getVendorAnalytics = async (req, res, next) => {
 
     const [orders, totalMenuItems] = await Promise.all([
       Order.find({ restaurantId: restaurant._id })
-        .select('orderStatus totalAmount items createdAt')
+        .select('orderNumber orderStatus totalAmount subtotal items createdAt paymentMethod')
+        .sort({ createdAt: -1 })
         .lean(),
       MenuItem.countDocuments({ restaurantId: restaurant._id })
     ]);
@@ -75,6 +76,118 @@ export const getVendorAnalytics = async (req, res, next) => {
       });
     }
 
+    // Period-based Vendor Sales Report (day | week | month)
+    const rawPeriod = String(req.query?.period || 'week').toLowerCase();
+    const period = ['day', 'week', 'month'].includes(rawPeriod) ? rawPeriod : 'week';
+    const now = new Date();
+    const periodStart = new Date(now);
+    periodStart.setHours(0, 0, 0, 0);
+    if (period === 'week') {
+      periodStart.setDate(periodStart.getDate() - 6);
+    } else if (period === 'month') {
+      periodStart.setDate(periodStart.getDate() - 29);
+    }
+
+    const periodOrders = orders.filter((o) => new Date(o.createdAt) >= periodStart);
+    const periodDelivered = periodOrders.filter((o) => o.orderStatus === 'delivered');
+    const periodCancelled = periodOrders.filter((o) => o.orderStatus === 'cancelled');
+    const periodGross = Number(
+      periodDelivered.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0).toFixed(2)
+    );
+    const periodCommission = Number(((periodGross * commissionRate) / 100).toFixed(2));
+    const periodNet = Number((periodGross - periodCommission).toFixed(2));
+
+    const periodItemsMap = {};
+    let totalPlatesSold = 0;
+    periodOrders
+      .filter((o) => o.orderStatus !== 'cancelled')
+      .forEach((order) => {
+        (order.items || []).forEach((item) => {
+          const qty = Number(item.quantity || 0);
+          const lineRev = Number(item.price || 0) * qty;
+          totalPlatesSold += qty;
+          if (!periodItemsMap[item.name]) {
+            periodItemsMap[item.name] = { name: item.name, qty: 0, revenue: 0 };
+          }
+          periodItemsMap[item.name].qty += qty;
+          periodItemsMap[item.name].revenue += lineRev;
+        });
+      });
+
+    const itemsSold = Object.values(periodItemsMap)
+      .map((i) => ({ ...i, revenue: Math.round(i.revenue) }))
+      .sort((a, b) => b.qty - a.qty);
+
+    const timeline = [];
+    if (period === 'day') {
+      const buckets = [
+        { label: 'Morning', start: 0, end: 12 },
+        { label: 'Noon', start: 12, end: 16 },
+        { label: 'Evening', start: 16, end: 20 },
+        { label: 'Night', start: 20, end: 24 }
+      ];
+      for (const b of buckets) {
+        const rev = periodDelivered
+          .filter((o) => {
+            const hr = new Date(o.createdAt).getHours();
+            return hr >= b.start && hr < b.end;
+          })
+          .reduce((s, o) => s + (Number(o.totalAmount) || 0), 0);
+        timeline.push({ label: b.label, revenue: Math.round(rev) });
+      }
+    } else if (period === 'week') {
+      for (const d of dailyRevenue) {
+        timeline.push({ label: d.day, revenue: d.revenue });
+      }
+    } else {
+      // Group 30 days into 5 clean 6-day blocks so chart stays readable on mobile
+      for (let chunk = 4; chunk >= 0; chunk -= 1) {
+        const endD = new Date(now);
+        endD.setHours(23, 59, 59, 999);
+        endD.setDate(now.getDate() - chunk * 6);
+        const startD = new Date(endD);
+        startD.setHours(0, 0, 0, 0);
+        startD.setDate(startD.getDate() - 5);
+        const rev = periodDelivered
+          .filter((o) => {
+            const dt = new Date(o.createdAt);
+            return dt >= startD && dt <= endD;
+          })
+          .reduce((s, o) => s + (Number(o.totalAmount) || 0), 0);
+        const label = `${startD.getDate()}-${endD.getDate()}`;
+        timeline.push({ label, revenue: Math.round(rev) });
+      }
+    }
+
+    const report = {
+      period,
+      summary: {
+        totalOrders: periodOrders.length,
+        deliveredOrders: periodDelivered.length,
+        cancelledOrders: periodCancelled.length,
+        grossSales: periodGross,
+        commissionRate,
+        commissionAmount: periodCommission,
+        netEarnings: periodNet,
+        totalPlatesSold
+      },
+      itemsSold,
+      timeline,
+      orders: periodOrders.slice(0, 50).map((o) => ({
+        _id: o._id,
+        orderNumber: o.orderNumber,
+        orderStatus: o.orderStatus,
+        paymentMethod: o.paymentMethod,
+        totalAmount: o.totalAmount,
+        createdAt: o.createdAt,
+        items: (o.items || []).map((i) => ({
+          name: i.name,
+          quantity: i.quantity,
+          price: i.price
+        }))
+      }))
+    };
+
     res.status(200).json({
       success: true,
       stats: {
@@ -94,7 +207,8 @@ export const getVendorAnalytics = async (req, res, next) => {
       },
       payouts: restaurant.payouts || [],
       popularDishes,
-      dailyRevenue
+      dailyRevenue,
+      report
     });
   } catch (err) {
     next(err);

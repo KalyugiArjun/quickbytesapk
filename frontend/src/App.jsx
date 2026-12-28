@@ -29,6 +29,7 @@ import VendorMenuManagement from './pages/vendor/VendorMenuManagement';
 import VendorEarnings from './pages/vendor/VendorEarnings';
 import VendorRestaurantSettings from './pages/vendor/VendorRestaurantSettings';
 import VendorReviewsPage from './pages/vendor/VendorReviewsPage';
+import VendorReportsPage from './pages/vendor/VendorReportsPage';
 
 // Admin Pages
 import AdminDashboard from './pages/admin/AdminDashboard';
@@ -93,9 +94,9 @@ const CustomerOnlyRoute = ({ children }) => {
 // Layout with Sidebar for Vendor and Admin
 const DashboardLayout = ({ children, requireLaptop = false }) => {
   const layout = (
-    <div style={{ display: 'flex', minHeight: 'calc(100vh - 64px)', backgroundColor: '#FAF8F3', overflowX: 'hidden' }}>
+    <div style={{ display: 'flex', minHeight: 'calc(100vh - 64px)', backgroundColor: '#FAF8F3', overflowX: 'clip' }}>
       <Sidebar />
-      <main style={{ flex: 1, minWidth: 0, backgroundColor: '#FAF8F3', overflowY: 'auto', overflowX: 'hidden', paddingBottom: '88px' }}>
+      <main style={{ flex: 1, minWidth: 0, backgroundColor: '#FAF8F3', overflowX: 'clip', paddingBottom: '88px' }}>
         {children}
       </main>
     </div>
@@ -367,6 +368,16 @@ function App() {
               <ProtectedRoute allowedRoles={['vendor', 'admin']}>
                 <DashboardLayout>
                   <VendorRestaurantSettings />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/vendor/reports"
+            element={
+              <ProtectedRoute allowedRoles={['vendor', 'admin']}>
+                <DashboardLayout>
+                  <VendorReportsPage />
                 </DashboardLayout>
               </ProtectedRoute>
             }

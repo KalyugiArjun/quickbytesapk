@@ -568,9 +568,14 @@ const VendorDashboard = () => {
         {/* 6. Last 7 Days Sales & Top Dishes */}
         <div className="zvendor-two-col">
           <section className="zvendor-section-card">
-            <div className="zvendor-head-title">
-              <TrendingUp size={18} color="#123524" />
-              <h3>{t('last7DaysSales')}</h3>
+            <div className="zvendor-section-head">
+              <div className="zvendor-head-title">
+                <TrendingUp size={18} color="#123524" />
+                <h3>{t('last7DaysSales')}</h3>
+              </div>
+              <Link to="/vendor/reports" className="zvendor-pill-link">
+                {t('salesReport')} <ChevronRight size={14} />
+              </Link>
             </div>
             <div className="zvendor-bars-row">
               {dailyRev.map((d, i) => {
