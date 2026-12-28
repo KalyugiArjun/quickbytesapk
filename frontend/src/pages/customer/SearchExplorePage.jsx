@@ -8,6 +8,7 @@ import FoodDetailModal from '../../components/common/FoodDetailModal';
 import BottomNav from '../../components/common/BottomNav';
 import Button from '../../components/common/Button';
 import { Skeleton } from '../../components/common/Skeleton';
+import { useLanguage } from '../../context/LanguageContext';
 
 const normalizeDish = (item) => {
   const restObj = item.restaurantId && typeof item.restaurantId === 'object' ? item.restaurantId : null;
@@ -22,14 +23,19 @@ const normalizeDish = (item) => {
 const SearchExplorePage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { t } = useLanguage();
 
   const queryParam = searchParams.get('q') || '';
   const catParam = searchParams.get('category') || 'All';
 
-  const [categories, setCategories] = useState([]);
-  const [dishes, setDishes] = useState([]);
-  const [restaurants, setRestaurants] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const cachedCat = api.getCached('/categories');
+  const cachedMenu = api.getCached('/menu');
+  const cachedRest = api.getCached('/restaurants');
+
+  const [categories, setCategories] = useState(() => cachedCat?.categories || []);
+  const [dishes, setDishes] = useState(() => (cachedMenu?.items || []).map(normalizeDish));
+  const [restaurants, setRestaurants] = useState(() => cachedRest?.data || []);
+  const [loading, setLoading] = useState(() => !(cachedMenu && cachedRest));
 
   const [searchTerm, setSearchTerm] = useState(queryParam);
   const [selectedCategory, setSelectedCategory] = useState(catParam);
@@ -49,7 +55,9 @@ const SearchExplorePage = () => {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    if (!(api.getCached('/menu') && api.getCached('/restaurants'))) {
+      setLoading(true);
+    }
     Promise.all([
       api.get('/categories'),
       api.get('/menu'),

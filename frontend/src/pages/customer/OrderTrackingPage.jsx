@@ -19,6 +19,14 @@ import Modal from '../../components/common/Modal';
 import BottomNav from '../../components/common/BottomNav';
 import { Skeleton } from '../../components/common/Skeleton';
 import { useToast } from '../../context/ToastContext';
+import { useLanguage } from '../../context/LanguageContext';
+
+const CANCEL_REASONS = [
+  'Ordered by mistake',
+  'Changed my mind',
+  'Taking too long',
+  'Wrong delivery address'
+];
 
 const STATUS_HEADLINES = {
   placed: 'Order received — waiting for stall confirmation',
@@ -34,14 +42,16 @@ const OrderTrackingPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const [order, setOrder] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const { t } = useLanguage();
+  const [order, setOrder] = useState(() => api.getCached(`/orders/${id}`)?.order || null);
+  const [loading, setLoading] = useState(() => !api.getCached(`/orders/${id}`)?.order);
   const [cancelling, setCancelling] = useState(false);
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState(CANCEL_REASONS[0]);
 
-  const fetchOrder = async () => {
+  const fetchOrder = async (forceRefresh = false) => {
     try {
-      const res = await api.get(`/orders/${id}`);
+      const res = await api.get(`/orders/${id}`, forceRefresh ? { forceRefresh: true } : undefined);
       if (res.data?.success) {
         setOrder(res.data.order);
       }
@@ -59,11 +69,11 @@ const OrderTrackingPage = () => {
       if (updated && updated._id === id) {
         setOrder(updated);
       } else {
-        fetchOrder();
+        fetchOrder(true);
       }
     };
     window.addEventListener('tqb:order-update', onLiveUpdate);
-    const interval = setInterval(fetchOrder, 8000);
+    const interval = setInterval(() => fetchOrder(true), 25000);
     return () => {
       clearInterval(interval);
       window.removeEventListener('tqb:order-update', onLiveUpdate);
@@ -98,7 +108,7 @@ const OrderTrackingPage = () => {
     setCancelling(true);
     try {
       const res = await api.post(`/orders/${id}/cancel`, {
-        reason: 'Customer requested cancellation from tracking page'
+        reason: cancelReason || 'Customer requested cancellation from tracking page'
       });
       if (res.data?.success) {
         showToast('Order cancelled.', 'info');
@@ -210,8 +220,17 @@ const OrderTrackingPage = () => {
               <Sparkles size={16} />
             </span>
             <div className="zsub-banner__text">
-              <strong>{statusHeadline}</strong>
-              <span>Placed on {new Date(order.createdAt).toLocaleString()}</span>
+              <strong>
+                {order.orderStatus === 'ready' &&
+                (order.deliveryType === 'pickup' || order.orderNotes?.includes('[SELF PICKUP]'))
+                  ? 'Your order is packed & ready for self pickup!'
+                  : statusHeadline}
+              </strong>
+              <span>
+                {order.orderStatus === 'cancelled' && order.cancellationReason
+                  ? `Reason: ${order.cancellationReason}${order.paymentStatus === 'refunded' ? ' • Wallet refunded' : ''}`
+                  : `Placed on ${new Date(order.createdAt).toLocaleString()}`}
+              </span>
             </div>
           </div>
         </div>
@@ -328,10 +347,15 @@ const OrderTrackingPage = () => {
                   }
                   alt={order.restaurantId?.name || 'Vendor'}
                 />
-                <div>
+                <div style={{ flex: 1, minWidth: 0 }}>
                   <strong>{order.restaurantId?.name || 'TheQuickBites Partner Stall'}</strong>
                   <span>{order.restaurantId?.phone || 'Verified Street Stall'}</span>
                 </div>
+                {order.restaurantId?.phone && (
+                  <a href={`tel:${order.restaurantId.phone}`} className="ztrack-call-btn">
+                    <Phone size={14} /> Call
+                  </a>
+                )}
               </div>
             </div>
 
@@ -397,9 +421,21 @@ const OrderTrackingPage = () => {
       >
         <div className="zprof-modal-form">
           <p className="zprof-modal-muted">
-            Are you sure you want to cancel Order #{order?.orderNumber}? Any wallet payment will be
+            Select a reason to cancel Order #{order?.orderNumber}. Any wallet payment will be
             refunded automatically.
           </p>
+          <div className="zcheckout-notes-chips">
+            {CANCEL_REASONS.map((r) => (
+              <button
+                key={r}
+                type="button"
+                className={`zcheckout-note-chip ${cancelReason === r ? 'zcheckout-note-chip--active' : ''}`}
+                onClick={() => setCancelReason(r)}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
           <div className="qb-replace-modal__actions">
             <Button
               variant="outline"
@@ -408,7 +444,7 @@ const OrderTrackingPage = () => {
               disabled={cancelling}
               onClick={() => setIsCancelModalOpen(false)}
             >
-              Keep Order
+              {t('keep')}
             </Button>
             <Button
               variant="danger"
@@ -417,7 +453,7 @@ const OrderTrackingPage = () => {
               loading={cancelling}
               onClick={handleConfirmCancelOrder}
             >
-              Yes, Cancel
+              {t('cancel')}
             </Button>
           </div>
         </div>

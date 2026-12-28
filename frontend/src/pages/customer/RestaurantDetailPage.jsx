@@ -30,6 +30,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useWishlist } from '../../context/WishlistContext';
 import { useCart } from '../../context/CartContext';
 import { useLocationContext } from '../../context/LocationContext';
+import { useLanguage } from '../../context/LanguageContext';
 
 const RestaurantDetailPage = () => {
   const { id } = useParams();
@@ -37,13 +38,21 @@ const RestaurantDetailPage = () => {
   const { coordinates } = useLocationContext();
   const { isAuthenticated } = useAuth();
   const { showToast } = useToast();
+  const { t } = useLanguage();
   const { isRestaurantInWishlist, toggleWishlistRestaurant } = useWishlist();
   const { itemCount, subtotal, isCartOpen, setIsCartOpen } = useCart();
 
-  const [restaurant, setRestaurant] = useState(null);
-  const [menuItems, setMenuItems] = useState([]);
-  const [reviews, setReviews] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const detailQueryInit =
+    coordinates?.lat != null && coordinates?.lng != null
+      ? `/restaurants/${id}?lat=${encodeURIComponent(coordinates.lat)}&lng=${encodeURIComponent(coordinates.lng)}`
+      : `/restaurants/${id}`;
+  const cachedDetail = api.getCached(detailQueryInit);
+  const cachedReviews = api.getCached(`/reviews/restaurant/${id}`);
+
+  const [restaurant, setRestaurant] = useState(() => cachedDetail?.restaurant || null);
+  const [menuItems, setMenuItems] = useState(() => cachedDetail?.menuItems || []);
+  const [reviews, setReviews] = useState(() => cachedReviews?.reviews || []);
+  const [loading, setLoading] = useState(() => !cachedDetail?.restaurant);
 
   const [activeTab, setActiveTab] = useState('menu');
   const [menuSearch, setMenuSearch] = useState('');
@@ -63,12 +72,14 @@ const RestaurantDetailPage = () => {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
 
     const detailQuery =
       coordinates?.lat != null && coordinates?.lng != null
         ? `/restaurants/${id}?lat=${encodeURIComponent(coordinates.lat)}&lng=${encodeURIComponent(coordinates.lng)}`
         : `/restaurants/${id}`;
+    if (!api.getCached(detailQuery)?.restaurant) {
+      setLoading(true);
+    }
 
     Promise.all([
       api.get(detailQuery),
@@ -293,7 +304,7 @@ const RestaurantDetailPage = () => {
             </div>
             <div className="vendor-detail__stat">
               <Bike size={14} />
-              <span>₹{restaurant.deliveryFee ?? 15} delivery</span>
+              <span>₹0 {t('extraCharges')}</span>
             </div>
             <div className="vendor-detail__stat">
               <span>Min ₹{restaurant.minOrderValue ?? 49}</span>

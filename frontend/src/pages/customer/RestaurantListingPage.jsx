@@ -7,26 +7,40 @@ import BottomNav from '../../components/common/BottomNav';
 import { Skeleton } from '../../components/common/Skeleton';
 import EmptyState from '../../components/common/EmptyState';
 import { useLocationContext } from '../../context/LocationContext';
+import { useLanguage } from '../../context/LanguageContext';
 
 const RestaurantListingPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { coordinates, radiusKm } = useLocationContext();
-
-  const [restaurants, setRestaurants] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [localSearch, setLocalSearch] = useState(searchParams.get('search') || '');
-  const [fastOnly, setFastOnly] = useState(false);
+  const { t } = useLanguage();
 
   const currentSearch = searchParams.get('search') || '';
   const currentCuisine = searchParams.get('cuisine') || 'All';
   const currentVegOnly = searchParams.get('isPureVeg') === 'true';
   const currentSort = searchParams.get('sort') || 'rating';
 
+  const initParams = new URLSearchParams();
+  if (currentSearch) initParams.set('search', currentSearch);
+  if (currentCuisine && currentCuisine !== 'All') initParams.set('cuisine', currentCuisine);
+  if (currentVegOnly) initParams.set('isPureVeg', 'true');
+  if (currentSort) initParams.set('sort', currentSort);
+  if (coordinates?.lat != null && coordinates?.lng != null) {
+    initParams.set('lat', String(coordinates.lat));
+    initParams.set('lng', String(coordinates.lng));
+    initParams.set('radiusKm', String(radiusKm || 15));
+  }
+  const cachedRestList = api.getCached(`/restaurants?${initParams.toString()}`);
+  const cachedCats = api.getCached('/categories');
+
+  const [restaurants, setRestaurants] = useState(() => cachedRestList?.data || []);
+  const [categories, setCategories] = useState(() => cachedCats?.categories || []);
+  const [loading, setLoading] = useState(() => !cachedRestList);
+  const [localSearch, setLocalSearch] = useState(currentSearch);
+  const [fastOnly, setFastOnly] = useState(false);
+
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
 
     const queryParams = new URLSearchParams();
     if (currentSearch) queryParams.set('search', currentSearch);
@@ -37,6 +51,9 @@ const RestaurantListingPage = () => {
       queryParams.set('lat', String(coordinates.lat));
       queryParams.set('lng', String(coordinates.lng));
       queryParams.set('radiusKm', String(radiusKm || 15));
+    }
+    if (!api.getCached(`/restaurants?${queryParams.toString()}`)) {
+      setLoading(true);
     }
 
     Promise.all([
@@ -178,9 +195,8 @@ const RestaurantListingPage = () => {
               onChange={(e) => updateParam('sort', e.target.value)}
               aria-label="Sort vendors"
             >
-              <option value="rating">Top Rated</option>
-              <option value="deliveryTime">Fastest Delivery</option>
-              <option value="deliveryFee">Lowest Fee</option>
+              <option value="rating">{t('highestRated')}</option>
+              <option value="deliveryTime">{t('fastestDelivery')}</option>
             </select>
           </div>
         </div>

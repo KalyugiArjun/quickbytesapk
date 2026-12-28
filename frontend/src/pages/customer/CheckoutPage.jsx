@@ -25,6 +25,7 @@ import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLocationContext } from '../../context/LocationContext';
 import { useToast } from '../../context/ToastContext';
+import { useLanguage } from '../../context/LanguageContext';
 import api from '../../services/api';
 import Button from '../../components/common/Button';
 import Modal from '../../components/common/Modal';
@@ -100,6 +101,7 @@ const CheckoutPage = () => {
   const { user, setUser, isAuthenticated } = useAuth();
   const { currentLocation, updateLocation } = useLocationContext();
   const { showToast } = useToast();
+  const { t } = useLanguage();
   const idempotencyKeyRef = useRef(
     typeof crypto !== 'undefined' && crypto.randomUUID
       ? crypto.randomUUID()
@@ -163,9 +165,6 @@ const CheckoutPage = () => {
 
   // Wallet Top-up Modal
   const walletBalance = Number(user?.walletBalance ?? 0);
-  const [isTopupOpen, setIsTopupOpen] = useState(false);
-  const [topupAmount, setTopupAmount] = useState(200);
-  const [toppingUp, setToppingUp] = useState(false);
 
   const applyDetectedFields = useCallback(
     (loc, sourceLabel = 'GPS Auto-Detected', announce = true) => {
@@ -332,27 +331,6 @@ const CheckoutPage = () => {
     }
   };
 
-  const handleWalletTopup = async (e) => {
-    e.preventDefault();
-    setToppingUp(true);
-    try {
-      const res = await api.post('/auth/wallet/topup', {
-        amount: Number(topupAmount),
-        note: 'Added during checkout'
-      });
-      if (res.data?.success && res.data.user) {
-        setUser(res.data.user);
-        localStorage.setItem('quickbite_user', JSON.stringify(res.data.user));
-        showToast(res.data.message || 'Money added to wallet!', 'success');
-        setIsTopupOpen(false);
-      }
-    } catch (err) {
-      showToast(err.response?.data?.message || 'Could not top up wallet', 'error');
-    } finally {
-      setToppingUp(false);
-    }
-  };
-
   const handleApplyCouponSubmit = async (e) => {
     e.preventDefault();
     if (!couponInput.trim()) return;
@@ -415,7 +393,7 @@ const CheckoutPage = () => {
 
     if (paymentMethod === 'WALLET' && walletBalance < finalTotal) {
       showToast(
-        `Insufficient wallet balance (₹${walletBalance.toFixed(2)}). Top up or pick another method.`,
+        `Insufficient wallet balance (₹${walletBalance.toFixed(2)}). Please choose Cash on Delivery.`,
         'error'
       );
       return;
@@ -431,7 +409,9 @@ const CheckoutPage = () => {
           price: i.discountPrice || i.price,
           quantity: i.quantity,
           image: i.image,
-          isVeg: i.isVeg
+          isVeg: i.isVeg,
+          selectedAddOns: Array.isArray(i.selectedAddOns) ? i.selectedAddOns : [],
+          specialInstructions: i.specialInstructions || ''
         })),
         subtotal,
         deliveryFee: effectiveDeliveryFee,
@@ -1007,8 +987,8 @@ const CheckoutPage = () => {
                     <strong>Low Wallet Balance (₹{walletBalance.toFixed(2)})</strong>
                     <span>Need ₹{Math.ceil(finalTotal - walletBalance)} more to pay</span>
                   </div>
-                  <Button variant="primary" size="sm" onClick={() => setIsTopupOpen(true)}>
-                    + Add Money
+                  <Button variant="primary" size="sm" onClick={() => setPaymentMethod('COD')}>
+                    Use COD
                   </Button>
                 </div>
               )}
@@ -1141,45 +1121,6 @@ const CheckoutPage = () => {
           </div>
           <Button variant="primary" type="submit" fullWidth loading={savingAddr}>
             Save &amp; Select Address
-          </Button>
-        </form>
-      </Modal>
-
-      {/* Wallet Top-up Modal */}
-      <Modal
-        isOpen={isTopupOpen}
-        onClose={() => setIsTopupOpen(false)}
-        title="Add Money to Wallet"
-      >
-        <form onSubmit={handleWalletTopup} className="zprof-modal-form">
-          <div className="zprof-topup-chips">
-            {[100, 200, 500, 1000].map((amt) => (
-              <button
-                key={amt}
-                type="button"
-                className={`zprof-topup-chip ${
-                  Number(topupAmount) === amt ? 'zprof-topup-chip--active' : ''
-                }`}
-                onClick={() => setTopupAmount(amt)}
-              >
-                +₹{amt}
-              </button>
-            ))}
-          </div>
-          <div className="qb-field">
-            <label className="qb-field__label">Custom Amount (₹50 – ₹10,000)</label>
-            <input
-              type="number"
-              min={50}
-              max={10000}
-              required
-              value={topupAmount}
-              onChange={(e) => setTopupAmount(e.target.value)}
-              className="qb-field__input qb-field__input--plain"
-            />
-          </div>
-          <Button variant="primary" type="submit" fullWidth loading={toppingUp}>
-            Add ₹{Number(topupAmount) || 0} to Wallet
           </Button>
         </form>
       </Modal>

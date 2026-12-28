@@ -566,7 +566,7 @@ const CustomerProfilePage = () => {
             <strong>
               TheQuickBites Club <Crown size={13} className="zprof-club-v2__crown" />
             </strong>
-            <span>Free delivery on orders ₹199+</span>
+            <span>Zero hidden charges on every order</span>
           </div>
           <span className="zprof-club-v2__arrow">
             <ChevronRight size={16} />

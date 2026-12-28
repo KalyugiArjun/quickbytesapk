@@ -1140,11 +1140,7 @@ const HomePage = () => {
       </div>
 
       {/* Live Sticky View Cart Bar (hidden while Cart Drawer is open) */}
-      {itemCount > 0 && !cartBarDismissed && !isCartOpen && (() => {
-        const freeThreshold = 199;
-        const remaining = Math.max(0, Math.round(freeThreshold - subtotal));
-        const progressPct = Math.min(100, Math.round((subtotal / freeThreshold) * 100));
-        return (
+      {itemCount > 0 && !cartBarDismissed && !isCartOpen && (
           <div
             className="home-cart-bar home-cart-bar--with-progress"
             onClick={() => setIsCartOpen(true)}
@@ -1157,9 +1153,7 @@ const HomePage = () => {
             <div className="home-cart-bar__top">
               <div className="home-cart-bar__info">
                 <span className="home-cart-bar__count">
-                  {remaining > 0
-                    ? `Add ₹${remaining} more for FREE delivery`
-                    : `FREE delivery unlocked • ${itemCount} ${itemCount === 1 ? 'item' : 'items'}`}
+                  {t('extraCharges')}: ₹0
                 </span>
                 <span className="home-cart-bar__total">
                   {itemCount} {itemCount === 1 ? 'item' : 'items'} | ₹{Math.round(subtotal)}
@@ -1185,11 +1179,10 @@ const HomePage = () => {
               </div>
             </div>
             <div className="home-cart-bar__track">
-              <div className="home-cart-bar__fill" style={{ width: `${progressPct}%` }} />
+              <div className="home-cart-bar__fill" style={{ width: '100%' }} />
             </div>
           </div>
-        );
-      })()}
+      )}
 
       <FoodDetailModal
         isOpen={!!detailDish}
