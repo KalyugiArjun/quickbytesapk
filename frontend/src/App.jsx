@@ -136,6 +136,16 @@ function App() {
     document.body.scrollTop = 0;
   }, [location.pathname, location.search]);
 
+  // Handle Android status bar (seamless full-screen edge-to-edge) & hardware Back button
+  useEffect(() => {
+    const statusBar = window.Capacitor?.Plugins?.StatusBar || window.Capacitor?.registerPlugin?.('StatusBar');
+    if (statusBar) {
+      statusBar.setOverlaysWebView?.({ overlay: true }).catch?.(() => {});
+      statusBar.setBackgroundColor?.({ color: '#FAF8F3' }).catch?.(() => {});
+      statusBar.setStyle?.({ style: 'LIGHT' }).catch?.(() => {});
+    }
+  }, []);
+
   // Handle Android hardware / gesture Back button in Capacitor APK
   useEffect(() => {
     let listenerHandle = null;
