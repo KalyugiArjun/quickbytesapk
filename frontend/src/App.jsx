@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import React, { useEffect, useState, useRef } from 'react';
+import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import Navbar from './components/common/Navbar';
 import Footer from './components/common/Footer';
 import Sidebar from './components/common/Sidebar';
@@ -7,6 +7,7 @@ import BottomNav from './components/common/BottomNav';
 import CartDrawer from './components/common/CartDrawer';
 import AdminLaptopGuard from './components/common/AdminLaptopGuard';
 import { useAuth } from './context/AuthContext';
+import { useToast } from './context/ToastContext';
 
 // Customer Pages
 import HomePage from './pages/customer/HomePage';
@@ -104,7 +105,12 @@ const DashboardLayout = ({ children, requireLaptop = false }) => {
 
 function App() {
   const location = useLocation();
+  const navigate = useNavigate();
   const { role } = useAuth();
+  const { showToast } = useToast();
+  const pathnameRef = useRef(location.pathname);
+  const lastBackPressRef = useRef(0);
+  pathnameRef.current = location.pathname;
   const isStaffRole = role === 'vendor' || role === 'admin';
   const isDashboardView = location.pathname.startsWith('/vendor') || location.pathname.startsWith('/admin');
   const isSplashOrOnboarding = location.pathname === '/splash' || location.pathname === '/onboarding';
@@ -129,6 +135,52 @@ function App() {
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
   }, [location.pathname, location.search]);
+
+  // Handle Android hardware / gesture Back button in Capacitor APK
+  useEffect(() => {
+    const capApp = window.Capacitor?.Plugins?.App;
+    if (!capApp || typeof capApp.addListener !== 'function') return undefined;
+
+    let listenerHandle = null;
+    const rootPaths = new Set(['/', '/login', '/vendor/dashboard', '/admin/dashboard']);
+
+    Promise.resolve(
+      capApp.addListener('backButton', ({ canGoBack }) => {
+        // 1. Close any open modal or cart drawer first
+        const openCloseBtn = document.querySelector(
+          '.qb-modal__close, .zcart-close, [data-close-overlay="true"]'
+        );
+        if (openCloseBtn) {
+          openCloseBtn.click();
+          return;
+        }
+
+        // 2. Navigate back inside React Router when not on a root screen
+        const currentPath = pathnameRef.current;
+        if (!rootPaths.has(currentPath) && (canGoBack || window.history.length > 1)) {
+          navigate(-1);
+          return;
+        }
+
+        // 3. Double-tap Back within 2s on root screen to exit APK
+        const now = Date.now();
+        if (now - lastBackPressRef.current < 2000) {
+          capApp.exitApp?.();
+        } else {
+          lastBackPressRef.current = now;
+          showToast('Press back again to exit TheQuickBites', 'info');
+        }
+      })
+    ).then((handle) => {
+      listenerHandle = handle;
+    });
+
+    return () => {
+      if (listenerHandle && typeof listenerHandle.remove === 'function') {
+        listenerHandle.remove();
+      }
+    };
+  }, [navigate, showToast]);
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: '#FFFFFF', color: '#1C1C1C' }}>
