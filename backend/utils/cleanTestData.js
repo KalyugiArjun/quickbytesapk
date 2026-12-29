@@ -9,6 +9,7 @@ import Notification from '../models/Notification.js';
 import Feedback from '../models/Feedback.js';
 import Coupon from '../models/Coupon.js';
 import Category from '../models/Category.js';
+import LedgerEntry from '../models/LedgerEntry.js';
 
 dotenv.config();
 
@@ -26,10 +27,11 @@ const cleanTestData = async () => {
     Review.deleteMany({}),
     Notification.deleteMany({}),
     Feedback.deleteMany({}),
-    Coupon.deleteMany({})
+    Coupon.deleteMany({}),
+    LedgerEntry.deleteMany({})
   ]);
 
-  const [users, restaurants, menuItems, orders, reviews, notifications, feedbacks, coupons] = results;
+  const [users, restaurants, menuItems, orders, reviews, notifications, feedbacks, coupons, ledgerEntries] = results;
   const adminCount = await User.countDocuments({ role: 'admin' });
   const categoryCount = await Category.countDocuments({});
 
@@ -42,6 +44,7 @@ const cleanTestData = async () => {
   console.log(`Deleted Notifications:   ${notifications.deletedCount}`);
   console.log(`Deleted Feedbacks:       ${feedbacks.deletedCount}`);
   console.log(`Deleted Coupons:         ${coupons.deletedCount}`);
+  console.log(`Deleted LedgerEntries:   ${ledgerEntries.deletedCount}`);
   console.log(`Preserved Admin accounts: ${adminCount}`);
   console.log(`Preserved Categories:     ${categoryCount}`);
 

@@ -64,7 +64,11 @@ export const AuthProvider = ({ children }) => {
         return { success: true, user: res.data.user };
       }
     } catch (err) {
-      const message = err.response?.data?.message || 'Login failed. Please check credentials.';
+      const message =
+        err.response?.data?.message ||
+        (err.code === 'ECONNABORTED' || !err.response
+          ? 'Server is starting up or unreachable. Please wait a few seconds and try again.'
+          : 'Login failed. Please check credentials.');
       showToast(message, 'error');
       return { success: false, message };
     }
@@ -120,7 +124,11 @@ export const AuthProvider = ({ children }) => {
         };
       }
     } catch (err) {
-      const message = err.response?.data?.message || 'Failed to send OTP.';
+      const message =
+        err.response?.data?.message ||
+        (err.code === 'ECONNABORTED' || !err.response
+          ? 'Server is starting up or unreachable. Please wait a few seconds and try again.'
+          : 'Could not verify credentials. Please try again.');
       showToast(message, 'error');
       return { success: false, message };
     }
