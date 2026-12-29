@@ -48,6 +48,51 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Apply custom TheQuickBytes Android launcher icons
+        working-directory: frontend
+        run: |
+          if [ -f "assets/app-icon.png" ]; then
+            python3 - <<'PY'
+          import os, subprocess, sys
+          try:
+              from PIL import Image
+          except ImportError:
+              subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "Pillow"])
+              from PIL import Image
+
+          src = Image.open("assets/app-icon.png").convert("RGBA")
+          res_root = "android/app/src/main/res"
+
+          sizes = {
+              "mipmap-mdpi": (48, 108),
+              "mipmap-hdpi": (72, 162),
+              "mipmap-xhdpi": (96, 216),
+              "mipmap-xxhdpi": (144, 324),
+              "mipmap-xxxhdpi": (192, 432),
+          }
+
+          for folder, (legacy_px, fg_px) in sizes.items():
+              out_dir = os.path.join(res_root, folder)
+              os.makedirs(out_dir, exist_ok=True)
+              icon = src.resize((legacy_px, legacy_px), Image.LANCZOS)
+              icon.save(os.path.join(out_dir, "ic_launcher.png"))
+              icon.save(os.path.join(out_dir, "ic_launcher_round.png"))
+
+              # Adaptive icon foreground with safe padding on transparent canvas
+              canvas = Image.new("RGBA", (fg_px, fg_px), (255, 255, 255, 255))
+              inner_px = int(fg_px * 0.72)
+              inner = src.resize((inner_px, inner_px), Image.LANCZOS)
+              offset = (fg_px - inner_px) // 2
+              canvas.paste(inner, (offset, offset), inner)
+              canvas.save(os.path.join(out_dir, "ic_launcher_foreground.png"))
+
+          bg_xml = os.path.join(res_root, "values", "ic_launcher_background.xml")
+          with open(bg_xml, "w") as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#FFFFFF</color>\n</resources>\n')
+          print("Custom Android launcher icons generated successfully.")
+          PY
+          fi
+
       - name: Ensure Android GPS, Internet permissions & Back Gesture compatibility
         working-directory: frontend
         run: |
