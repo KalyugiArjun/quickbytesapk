@@ -390,7 +390,7 @@ const RestaurantDetailPage = () => {
                   onClick={() => setVegOnly(!vegOnly)}
                   aria-pressed={vegOnly}
                 >
-                  <span>VEG</span>
+                  <span>{vegOnly ? 'VEG' : 'NON-VEG'}</span>
                   <span className="home-veg-switch__track">
                     <span className="home-veg-switch__thumb" />
                   </span>

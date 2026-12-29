@@ -124,7 +124,7 @@ const RestaurantListingPage = () => {
             onClick={() => updateParam('isPureVeg', !currentVegOnly)}
             aria-pressed={currentVegOnly}
           >
-            <span>VEG</span>
+            <span>{currentVegOnly ? 'VEG' : 'NON-VEG'}</span>
             <span className="home-veg-switch__track">
               <span className="home-veg-switch__thumb" />
             </span>

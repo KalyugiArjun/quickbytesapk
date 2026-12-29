@@ -643,7 +643,7 @@ const HomePage = () => {
                 aria-pressed={pureVegOnly}
                 aria-label="Toggle Pure Veg Mode"
               >
-                <span>VEG</span>
+                <span>{pureVegOnly ? 'VEG' : 'NON-VEG'}</span>
                 <span className="home-veg-switch__track">
                   <span className="home-veg-switch__thumb" />
                 </span>
