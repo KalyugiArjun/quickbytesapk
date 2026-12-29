@@ -560,9 +560,8 @@ const CheckoutPage = () => {
             <button
               type="button"
               onClick={() => setDeliveryType('delivery')}
-              className={`zcheckout-seg-btn ${
-                deliveryType === 'delivery' ? 'zcheckout-seg-btn--active' : ''
-              }`}
+              className={`zcheckout-seg-btn ${deliveryType === 'delivery' ? 'zcheckout-seg-btn--active' : ''
+                }`}
             >
               <Bike size={17} />
               <div>
@@ -574,9 +573,8 @@ const CheckoutPage = () => {
             <button
               type="button"
               onClick={() => setDeliveryType('pickup')}
-              className={`zcheckout-seg-btn ${
-                deliveryType === 'pickup' ? 'zcheckout-seg-btn--active' : ''
-              }`}
+              className={`zcheckout-seg-btn ${deliveryType === 'pickup' ? 'zcheckout-seg-btn--active' : ''
+                }`}
             >
               <Store size={17} />
               <div>
@@ -644,9 +642,8 @@ const CheckoutPage = () => {
                         key={addr._id || idx}
                         type="button"
                         onClick={() => handleSelectSavedAddress(addr, idx)}
-                        className={`zcheckout-addr-chip ${
-                          selectedAddressIdx === idx ? 'zcheckout-addr-chip--active' : ''
-                        }`}
+                        className={`zcheckout-addr-chip ${selectedAddressIdx === idx ? 'zcheckout-addr-chip--active' : ''
+                          }`}
                       >
                         <strong>{addr.label || 'Saved'}</strong>
                         <span>{addr.street}</span>
@@ -676,9 +673,8 @@ const CheckoutPage = () => {
 
                 {/* Always-Visible Optional Custom / Additional Address Box */}
                 <div
-                  className={`zcheckout-custom-loc-box ${
-                    customAddress.trim() ? 'zcheckout-custom-loc-box--active' : ''
-                  }`}
+                  className={`zcheckout-custom-loc-box ${customAddress.trim() ? 'zcheckout-custom-loc-box--active' : ''
+                    }`}
                 >
                   <div className="zcheckout-custom-loc-box__head">
                     <label htmlFor="custom-delivery-input">
@@ -756,9 +752,8 @@ const CheckoutPage = () => {
                         <button
                           key={note}
                           type="button"
-                          className={`zcheckout-note-chip ${
-                            active ? 'zcheckout-note-chip--active' : ''
-                          }`}
+                          className={`zcheckout-note-chip ${active ? 'zcheckout-note-chip--active' : ''
+                            }`}
                           onClick={() => toggleQuickNote(note)}
                         >
                           {active ? '✓ ' : '+ '}
@@ -970,15 +965,14 @@ const CheckoutPage = () => {
               <div className="zcheckout-pay-grid">
                 {[
                   { id: 'COD', title: 'Cash on Delivery', sub: 'Pay at doorstep', icon: Banknote },
-                  { id: 'UPI', title: 'UPI / QR', sub: 'Coming soon (Gateway)', icon: QrCode, disabled: true },
-                  { id: 'CARD', title: 'Card', sub: 'Coming soon (Gateway)', icon: CreditCard, disabled: true },
+                  { id: 'UPI', title: 'UPI / QR', sub: 'GPay • PhonePe • Paytm', icon: QrCode },
+                  { id: 'CARD', title: 'Card', sub: 'Debit / Credit card', icon: CreditCard },
                   {
                     id: 'WALLET',
                     title: 'QB Wallet',
                     sub: `₹${walletBalance.toFixed(0)} avail.`,
                     icon: Wallet,
-                    isWallet: true,
-                    disabled: walletBalance <= 0
+                    isWallet: true
                   }
                 ].map((method) => {
                   const Icon = method.icon;
@@ -987,10 +981,8 @@ const CheckoutPage = () => {
                     <button
                       key={method.id}
                       type="button"
-                      disabled={method.disabled}
-                      onClick={() => !method.disabled && setPaymentMethod(method.id)}
+                      onClick={() => setPaymentMethod(method.id)}
                       className={`zcheckout-pay-opt ${active ? 'zcheckout-pay-opt--active' : ''}`}
-                      style={method.disabled ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
                     >
                       <div className="zcheckout-pay-opt__top">
                         <Icon size={18} />
@@ -1004,6 +996,59 @@ const CheckoutPage = () => {
                   );
                 })}
               </div>
+
+              {paymentMethod === 'UPI' && (
+                <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <label className="qb-field__label" style={{ margin: 0 }}>Enter UPI ID</label>
+                  <input
+                    type="text"
+                    value={upiId}
+                    onChange={(e) => setUpiId(e.target.value)}
+                    placeholder="e.g. name@okaxis / 9876543210@ybl"
+                    className="qb-field__input qb-field__input--plain"
+                  />
+                  <small style={{ fontSize: '11.5px', color: '#5C625E' }}>
+                    GPay / PhonePe / Paytm UPI accepted. Payment status remains <strong>pending</strong> until verified.
+                  </small>
+                </div>
+              )}
+
+              {paymentMethod === 'CARD' && (
+                <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <label className="qb-field__label" style={{ margin: 0 }}>Card Details</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={19}
+                    value={cardNumber}
+                    onChange={(e) => setCardNumber(e.target.value.replace(/[^\d\s]/g, ''))}
+                    placeholder="1234 5678 9012 3456"
+                    className="qb-field__input qb-field__input--plain"
+                  />
+                  <div className="zpartner-row-2">
+                    <input
+                      type="text"
+                      maxLength={5}
+                      value={cardExpiry}
+                      onChange={(e) => setCardExpiry(e.target.value)}
+                      placeholder="MM/YY"
+                      className="qb-field__input qb-field__input--plain"
+                    />
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={4}
+                      value={cardCvv}
+                      onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, ''))}
+                      placeholder="CVV"
+                      className="qb-field__input qb-field__input--plain"
+                    />
+                  </div>
+                  <small style={{ fontSize: '11.5px', color: '#5C625E' }}>
+                    Card details are not stored on our server. Payment stays <strong>pending</strong> until gateway verification.
+                  </small>
+                </div>
+              )}
 
               {paymentMethod === 'WALLET' && walletBalance < finalTotal && (
                 <div className="zcheckout-wallet-warn">
