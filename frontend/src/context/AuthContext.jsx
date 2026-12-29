@@ -93,10 +93,12 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  // Email + Password -> Send 6-digit OTP (or direct Admin login when token returned)
+  // Email -> Send 6-digit OTP (password optional; required for Admin direct login)
   const sendLoginOtp = async (email, password) => {
     try {
-      const res = await api.post('/auth/login-otp/send', { email, password });
+      const payload = { email };
+      if (password) payload.password = password;
+      const res = await api.post('/auth/login-otp/send', payload);
       if (res.data.success) {
         if (res.data.token && res.data.user) {
           if (res.data.user.role === 'admin' && typeof window !== 'undefined' && window.innerWidth < 1024) {

@@ -91,13 +91,62 @@ export const LiveOrderProvider = ({ children }) => {
   const seenCustomerStatuses = useRef(new Map());
   const eventSourceRef = useRef(null);
 
+  const notifiedOrderIds = useRef(new Set());
+
+  const fireSystemNotification = useCallback((title, body, targetPath) => {
+    try {
+      if (typeof window === 'undefined' || !('Notification' in window)) return;
+      if (Notification.permission === 'granted') {
+        const n = new Notification(title, {
+          body,
+          icon: '/thequickbites-logo.png',
+          requireInteraction: role === 'vendor'
+        });
+        n.onclick = () => {
+          try {
+            window.focus();
+            if (targetPath) navigate(targetPath);
+          } catch {
+            // ignore
+          }
+          n.close();
+        };
+      }
+    } catch {
+      // Ignore Notification API errors on restricted webviews
+    }
+  }, [role, navigate]);
+
+  // Ask gently for system notification permission once on vendor/customer session
+  useEffect(() => {
+    if (!isAuthenticated || typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission === 'default') {
+      const requestOnce = () => {
+        Notification.requestPermission().catch(() => {});
+        window.removeEventListener('click', requestOnce);
+      };
+      window.addEventListener('click', requestOnce, { once: true });
+      return () => window.removeEventListener('click', requestOnce);
+    }
+    return undefined;
+  }, [isAuthenticated]);
+
   const queueVendorOrder = useCallback((order) => {
     if (!order || order.orderStatus !== 'placed') return;
     setIncomingOrders((prev) => {
       if (prev.some((o) => o._id === order._id)) return prev;
       return [order, ...prev];
     });
-  }, []);
+    if (!notifiedOrderIds.current.has(order._id)) {
+      notifiedOrderIds.current.add(order._id);
+      const amt = Math.round(Number(order.totalAmount || 0));
+      fireSystemNotification(
+        `New Order #${order.orderNumber} (₹${amt})`,
+        `${(order.items || []).map((i) => `${i.name} x${i.quantity}`).join(', ')} — Tap to Accept/Reject!`,
+        '/vendor/orders'
+      );
+    }
+  }, [fireSystemNotification]);
 
   const removeVendorOrder = useCallback((orderId) => {
     setIncomingOrders((prev) => prev.filter((o) => o._id !== orderId));
@@ -117,6 +166,11 @@ export const LiveOrderProvider = ({ children }) => {
       if (!meta) return;
 
       playCustomerChime(st);
+      fireSystemNotification(
+        `Order #${order.orderNumber}: ${meta.title}`,
+        meta.desc,
+        `/orders/${order._id}`
+      );
 
       // Refresh customer wallet balance live if order rejected after WALLET payment
       if (st === 'cancelled' && order.paymentMethod === 'WALLET') {
@@ -230,17 +284,27 @@ export const LiveOrderProvider = ({ children }) => {
       }
     });
 
-    // Safety fallback sync every 5s in case mobile OS paused background EventSource
+    // Fast fallback sync every 3s in case mobile OS paused background EventSource
     const backupTimer = setInterval(async () => {
       try {
         if (role === 'vendor') {
-          const res = await api.get('/orders/vendor/orders?status=placed');
+          const res = await api.get('/orders/vendor/orders?status=placed', { forceRefresh: true });
           if (res.data?.success) {
             const placed = res.data.orders || [];
             setIncomingOrders(placed);
+            placed.forEach((p) => {
+              if (!notifiedOrderIds.current.has(p._id)) {
+                notifiedOrderIds.current.add(p._id);
+                fireSystemNotification(
+                  `New Order #${p.orderNumber} (₹${Math.round(Number(p.totalAmount || 0))})`,
+                  'Tap to Accept or Reject this order!',
+                  '/vendor/orders'
+                );
+              }
+            });
           }
         } else if (role === 'customer') {
-          const res = await api.get('/orders/my-orders');
+          const res = await api.get('/orders/my-orders', { forceRefresh: true });
           if (res.data?.success && Array.isArray(res.data.orders)) {
             for (const o of res.data.orders.slice(0, 5)) {
               const prev = seenCustomerStatuses.current.get(o._id);
@@ -256,10 +320,18 @@ export const LiveOrderProvider = ({ children }) => {
       } catch {
         // Ignore transient network errors
       }
-    }, 5000);
+    }, 3000);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncInitialOrders();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
       clearInterval(backupTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
       if (eventSourceRef.current) {
         eventSourceRef.current.close();
         eventSourceRef.current = null;
@@ -311,38 +383,22 @@ export const LiveOrderProvider = ({ children }) => {
     }
   };
 
-  // Action 2: ACCEPT -> immediately marks Accepted ('confirmed') + Preparing ('preparing')
+  // Action 2: ACCEPT -> cleanly marks Accepted ('confirmed') so vendor manages Preparing -> Ready -> Delivered accurately
   const handleAcceptAndPrepare = async (order) => {
     if (!order || actingOrderId) return;
     setActingOrderId(order._id);
     stopVendorRing();
 
     try {
-      // Step 1: placed -> confirmed (Accept)
       const resConf = await api.patch(`/orders/${order._id}/status`, {
         status: 'confirmed',
-        comment: 'Order accepted by vendor! Kitchen starting now.'
+        comment: 'Order accepted by stall vendor!'
       });
 
-      let latestOrder = resConf.data?.order || order;
-      emitOrderSync({ order: latestOrder, status: 'confirmed' });
-
-      // Step 2: confirmed -> preparing (Preparing notification sent immediately!)
-      try {
-        const resPrep = await api.patch(`/orders/${order._id}/status`, {
-          status: 'preparing',
-          comment: 'Accepted & Preparing: your fresh food is cooking now!'
-        });
-        if (resPrep.data?.success && resPrep.data.order) {
-          latestOrder = resPrep.data.order;
-          emitOrderSync({ order: latestOrder, status: 'preparing' });
-        }
-      } catch {
-        // Confirmed already succeeded cleanly
-      }
-
+      const latestOrder = resConf.data?.order || { ...order, orderStatus: 'confirmed' };
       removeVendorOrder(order._id);
-      showToast(`Order #${order.orderNumber} Accepted & Preparing!`, 'success');
+      emitOrderSync({ order: latestOrder, status: 'confirmed' });
+      showToast(`Order #${order.orderNumber} Accepted!`, 'success');
     } catch (err) {
       showToast(err.response?.data?.message || 'Could not accept order', 'error');
     } finally {

@@ -46,6 +46,7 @@ const VendorDashboard = () => {
   const [coupons, setCoupons] = useState(() => api.getCached('/coupons/vendor/my')?.coupons || []);
   const [loading, setLoading] = useState(() => !api.getCached('/restaurants/vendor/me'));
   const [refreshing, setRefreshing] = useState(false);
+  const [lastRefreshedText, setLastRefreshedText] = useState('');
   const [togglingField, setTogglingField] = useState('');
 
   // Stall Promo Coupon Modal
@@ -71,6 +72,12 @@ const VendorDashboard = () => {
       if (resRest.data?.success) setRestaurant(resRest.data.restaurant);
       if (resOrders.data?.success) setOrders(resOrders.data.orders || []);
       if (resCoupons.data?.success) setCoupons(resCoupons.data.coupons || []);
+      if (isManual) {
+        const now = new Date();
+        setLastRefreshedText(
+          `Updated ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+        );
+      }
     } catch (err) {
       console.error('Failed to load vendor dashboard:', err);
     } finally {
@@ -228,12 +235,21 @@ const VendorDashboard = () => {
           type="button"
           className="zprof-back-btn"
           onClick={() => fetchDashboardData(true)}
+          disabled={refreshing}
           aria-label="Refresh dashboard"
+          title="Refresh dashboard"
         >
           <RefreshCw size={16} className={refreshing ? 'qb-spin' : ''} />
         </button>
 
-        <h1 className="zprof-mobile-title">{t('vendorStudio')}</h1>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 0 }}>
+          <h1 className="zprof-mobile-title" style={{ margin: 0 }}>{t('vendorStudio')}</h1>
+          {refreshing ? (
+            <span style={{ fontSize: '10px', fontWeight: 700, color: '#FF8A00' }}>Refreshing...</span>
+          ) : lastRefreshedText ? (
+            <span style={{ fontSize: '10px', fontWeight: 600, color: '#16A34A' }}>{lastRefreshedText}</span>
+          ) : null}
+        </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
           <LanguageSwitcher compact />

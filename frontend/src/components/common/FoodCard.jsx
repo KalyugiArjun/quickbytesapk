@@ -12,6 +12,7 @@ const FoodCard = ({ item, restaurant, onSelectDish }) => {
 
   if (!item) return null;
 
+  const isClosed = restaurant?.isOpen === false || restaurant?.isAcceptingOrders === false;
   const cartItem = items.find((i) => i._id === item._id);
   const isFavorited = isDishInWishlist(item._id);
 
@@ -32,6 +33,7 @@ const FoodCard = ({ item, restaurant, onSelectDish }) => {
 
   const handleAddToCart = (e) => {
     e.stopPropagation();
+    if (isClosed) return;
     addToCart(item, restaurant || { _id: item.restaurantId, name: item.restaurantName || 'QuickBite Kitchen' });
   };
 
@@ -49,8 +51,9 @@ const FoodCard = ({ item, restaurant, onSelectDish }) => {
 
   return (
     <div
-      className={`food-card ${cartItem ? 'food-card--in-cart' : ''}`}
+      className={`food-card ${cartItem ? 'food-card--in-cart' : ''} ${isClosed ? 'food-card--closed' : ''}`}
       onClick={handleCardClick}
+      style={isClosed ? { opacity: 0.62, filter: 'grayscale(55%)' } : undefined}
     >
       <div className="food-card__media">
         <img
@@ -133,9 +136,15 @@ const FoodCard = ({ item, restaurant, onSelectDish }) => {
               </button>
             </div>
           ) : (
-            <button type="button" className="food-card__add-btn" onClick={handleAddToCart}>
+            <button
+              type="button"
+              className="food-card__add-btn"
+              onClick={handleAddToCart}
+              disabled={isClosed}
+              style={isClosed ? { background: '#9CA3AF', borderColor: '#9CA3AF', color: '#FFFFFF', cursor: 'not-allowed' } : undefined}
+            >
               <ShoppingBag size={15} />
-              <span>{t('addToCart')}</span>
+              <span>{isClosed ? t('currentlyClosed') : t('addToCart')}</span>
             </button>
           )}
         </div>

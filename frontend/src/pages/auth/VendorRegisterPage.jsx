@@ -174,8 +174,8 @@ const VendorRegisterPage = () => {
   const handleNextStep = (e) => {
     e.preventDefault();
     setErrorMsg('');
-    if (!name.trim() || !email.trim() || !phone.trim() || password.length < 6) {
-      setErrorMsg('Please fill all owner details (password min 6 characters).');
+    if (!name.trim() || !email.trim() || !phone.trim()) {
+      setErrorMsg('Please fill owner name, email, and mobile number.');
       return;
     }
     setStep(2);
@@ -194,7 +194,6 @@ const VendorRegisterPage = () => {
       name: name.trim(),
       email: email.trim(),
       phone: phone.trim(),
-      password,
       role: 'vendor',
       restaurantName: restaurantName.trim(),
       cuisineType,
@@ -297,27 +296,6 @@ const VendorRegisterPage = () => {
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="Mobile number (+91 98765 43210)"
                 />
-              </div>
-
-              <div className="zlogin-input-wrap">
-                <Lock size={16} className="zlogin-input-icon" />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  minLength={6}
-                  className="zlogin-input"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Create password (min 6 chars)"
-                />
-                <button
-                  type="button"
-                  className="zlogin-eye-btn"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label="Toggle password visibility"
-                >
-                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
               </div>
 
               <Button type="submit" variant="primary" size="lg" fullWidth>

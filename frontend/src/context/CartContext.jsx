@@ -58,16 +58,15 @@ export const CartProvider = ({ children }) => {
   }, [items, restaurant, cartKey, restKey]);
 
   const addToCart = (dish, currentRestaurant) => {
-    if (currentRestaurant?.isOpen === false) {
+    if (currentRestaurant?.isOpen === false || currentRestaurant?.isAcceptingOrders === false) {
       showToast('This stall is currently closed.', 'warning');
       return;
     }
-    if (items.length > 0 && restaurant && restaurant._id !== currentRestaurant._id) {
-      setPendingReplace({ dish, currentRestaurant });
-      return;
-    }
 
-    if (!restaurant) {
+    const rId = currentRestaurant?._id || dish?.restaurantId;
+    const rName = currentRestaurant?.name || dish?.restaurantName || 'Local Stall';
+
+    if (!restaurant && currentRestaurant) {
       setRestaurant(currentRestaurant);
     }
 
@@ -78,7 +77,15 @@ export const CartProvider = ({ children }) => {
           i._id === dish._id ? { ...i, quantity: i.quantity + 1 } : i
         );
       }
-      return [...prev, { ...dish, quantity: 1 }];
+      return [
+        ...prev,
+        {
+          ...dish,
+          restaurantId: rId,
+          restaurantName: rName,
+          quantity: 1
+        }
+      ];
     });
 
     showToast(`Added ${dish.name} to cart`, 'success');
@@ -142,6 +149,20 @@ export const CartProvider = ({ children }) => {
     return acc + itemPrice * curr.quantity;
   }, 0);
 
+  // Group cart items by vendor so customers can seamlessly order from multiple stalls at once
+  const vendorGroupsMap = new Map();
+  items.forEach((it) => {
+    const rId = it.restaurantId || restaurant?._id || 'default';
+    const rName = it.restaurantName || restaurant?.name || 'Local Stall';
+    if (!vendorGroupsMap.has(rId)) {
+      vendorGroupsMap.set(rId, { restaurantId: rId, restaurantName: rName, items: [], subtotal: 0 });
+    }
+    const g = vendorGroupsMap.get(rId);
+    g.items.push(it);
+    g.subtotal += Number(it.discountPrice || it.price || 0) * Number(it.quantity || 1);
+  });
+  const vendorGroups = Array.from(vendorGroupsMap.values());
+
   // ZERO HIDDEN CHARGES POLICY: Customer pays exact item total (minus any promo discount)
   const deliveryFee = 0;
   const tax = 0;
@@ -153,6 +174,7 @@ export const CartProvider = ({ children }) => {
       value={{
         items,
         restaurant,
+        vendorGroups,
         itemCount,
         subtotal,
         deliveryFee,

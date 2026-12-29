@@ -170,6 +170,7 @@ const RestaurantDetailPage = () => {
   }
 
   const isSaved = isRestaurantInWishlist(restaurant._id);
+  const isClosed = restaurant.isOpen === false || restaurant.isAcceptingOrders === false;
   const menuCategories = ['All', ...new Set(menuItems.map((m) => m.categoryName).filter(Boolean))];
 
   const filteredMenu = menuItems.filter((item) => {
@@ -284,6 +285,24 @@ const RestaurantDetailPage = () => {
             <div className="vendor-detail__notice">
               <Megaphone size={14} color="#FF8A00" />
               <span>{restaurant.announcement}</span>
+            </div>
+          )}
+
+          {isClosed && (
+            <div
+              style={{
+                marginTop: '12px',
+                padding: '10px 14px',
+                borderRadius: '12px',
+                background: '#FEF2F2',
+                border: '1px solid #FECACA',
+                color: '#B91C1C',
+                fontSize: '13px',
+                fontWeight: 700,
+                textAlign: 'center'
+              }}
+            >
+              {t('currentlyClosed')} — Orders are paused right now.
             </div>
           )}
 

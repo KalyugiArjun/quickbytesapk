@@ -21,8 +21,8 @@ const RegisterPage = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
-    if (!name.trim() || !email.trim() || !phone.trim() || password.length < 6) {
-      setErrorMsg('Please fill all fields (password must be at least 6 characters).');
+    if (!name.trim() || !email.trim() || !phone.trim()) {
+      setErrorMsg('Please enter your name, email, and mobile number.');
       return;
     }
 
@@ -31,7 +31,6 @@ const RegisterPage = () => {
       name: name.trim(),
       email: email.trim(),
       phone: phone.trim(),
-      password,
       role: 'customer'
     });
     setLoading(false);
@@ -155,28 +154,6 @@ const RegisterPage = () => {
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="Mobile number (+91 98765 43210)"
               />
-            </div>
-
-            <div className="zlogin-input-wrap">
-              <Lock size={16} className="zlogin-input-icon" />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                required
-                minLength={6}
-                autoComplete="new-password"
-                className="zlogin-input zlogin-input--pw"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Create password (min 6 chars)"
-              />
-              <button
-                type="button"
-                className="zlogin-eye-btn"
-                onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-              >
-                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-              </button>
             </div>
 
             <Button

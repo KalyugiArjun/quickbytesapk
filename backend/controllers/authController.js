@@ -58,12 +58,16 @@ export const register = async (req, res, next) => {
     } = req.body;
 
     const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
-    if (!name || !normalizedEmail || !password || String(password).length < 6) {
+    if (!name || !normalizedEmail) {
       return res.status(400).json({
         success: false,
-        message: 'Name, valid email, and password (minimum 6 characters) are required'
+        message: 'Name and valid email are required'
       });
     }
+    const safePassword =
+      password && String(password).length >= 6
+        ? password
+        : crypto.randomBytes(24).toString('hex');
 
     const userExists = await User.findOne({ email: normalizedEmail });
     if (userExists) {
@@ -76,7 +80,7 @@ export const register = async (req, res, next) => {
     const user = await User.create({
       name: String(name).trim(),
       email: normalizedEmail,
-      password,
+      password: safePassword,
       phone: phone || '+91 98765 43210',
       role: userRole,
       addresses: street ? [{
@@ -172,10 +176,10 @@ export const login = async (req, res, next) => {
 export const sendLoginOtp = async (req, res, next) => {
   try {
     const { email, password } = req.body;
-    if (!email || !password) {
+    if (!email) {
       return res.status(400).json({
         success: false,
-        message: 'Please provide both registered email and password'
+        message: 'Please provide your registered email address'
       });
     }
 
@@ -187,12 +191,30 @@ export const sendLoginOtp = async (req, res, next) => {
       });
     }
 
-    const isMatch = await user.comparePassword(password);
-    if (!isMatch) {
-      return res.status(401).json({
-        success: false,
-        message: 'Incorrect password. Please try again.'
-      });
+    // Admin accounts ALWAYS require password verification
+    if (user.role === 'admin') {
+      if (!password) {
+        return res.status(401).json({
+          success: false,
+          message: 'Admin login requires password. Please use the Admin Portal.'
+        });
+      }
+      const isMatch = await user.comparePassword(password);
+      if (!isMatch) {
+        return res.status(401).json({
+          success: false,
+          message: 'Incorrect password. Please try again.'
+        });
+      }
+    } else if (password) {
+      // Optional backward-compat check if caller explicitly supplied a password
+      const isMatch = await user.comparePassword(password);
+      if (!isMatch) {
+        return res.status(401).json({
+          success: false,
+          message: 'Incorrect password. Please try again.'
+        });
+      }
     }
 
     if (user.status === 'blocked') {

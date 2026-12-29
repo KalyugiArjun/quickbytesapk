@@ -517,31 +517,54 @@ const VendorMenuManagement = () => {
             </div>
           </div>
 
-          <div className="zpartner-row-2">
-            <div className="qb-field">
-              <label className="qb-field__label">{t('category')}</label>
-              <select
-                value={categoryName}
-                onChange={(e) => setCategoryName(e.target.value)}
-                className="qb-field__input qb-field__input--plain"
-              >
-                {CATEGORY_PRESETS.map((c) => (
-                  <option key={c} value={c}>
+          <div className="qb-field">
+            <label className="qb-field__label">{t('category')} (Select multiple)</label>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              {CATEGORY_PRESETS.map((c) => {
+                const selectedCats = categoryName
+                  .split(',')
+                  .map((s) => s.trim())
+                  .filter(Boolean);
+                const isActive = selectedCats.includes(c);
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => {
+                      let next = isActive
+                        ? selectedCats.filter((s) => s !== c)
+                        : [...selectedCats, c];
+                      if (next.length === 0) next = [c];
+                      setCategoryName(next.join(', '));
+                    }}
+                    style={{
+                      border: isActive ? '1px solid #123524' : '1px solid #E5E0D5',
+                      background: isActive ? '#123524' : '#FAF8F3',
+                      color: isActive ? '#FFFFFF' : '#374151',
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      padding: '5px 10px',
+                      borderRadius: '999px',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {isActive ? '✓ ' : '+ '}
                     {c}
-                  </option>
-                ))}
-              </select>
+                  </button>
+                );
+              })}
             </div>
-            <div className="qb-field">
-              <label className="qb-field__label">{t('portionSize')}</label>
-              <input
-                type="text"
-                value={portionSize}
-                onChange={(e) => setPortionSize(e.target.value)}
-                placeholder="e.g. 12 Pieces, Full Plate"
-                className="qb-field__input qb-field__input--plain"
-              />
-            </div>
+          </div>
+
+          <div className="qb-field">
+            <label className="qb-field__label">{t('portionSize')}</label>
+            <input
+              type="text"
+              value={portionSize}
+              onChange={(e) => setPortionSize(e.target.value)}
+              placeholder="e.g. 12 Pieces, Full Plate"
+              className="qb-field__input qb-field__input--plain"
+            />
           </div>
 
           <div className="zpartner-row-2">
@@ -610,15 +633,47 @@ const VendorMenuManagement = () => {
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
-            <label className="zvendor-check-label">
-              <input
-                type="checkbox"
-                checked={isVeg}
-                onChange={(e) => setIsVeg(e.target.checked)}
-              />
-              {t('pureVegDish')}
-            </label>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ display: 'inline-flex', gap: '6px' }}>
+              <button
+                type="button"
+                onClick={() => setIsVeg(true)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 12px',
+                  borderRadius: '999px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  border: isVeg ? '1.5px solid #16A34A' : '1px solid #E5E0D5',
+                  background: isVeg ? '#DCFCE7' : '#FFFFFF',
+                  color: isVeg ? '#15803D' : '#6B7280'
+                }}
+              >
+                <DietaryBadge isVeg={true} /> Veg
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsVeg(false)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 12px',
+                  borderRadius: '999px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  border: !isVeg ? '1.5px solid #DC2626' : '1px solid #E5E0D5',
+                  background: !isVeg ? '#FEE2E2' : '#FFFFFF',
+                  color: !isVeg ? '#B91C1C' : '#6B7280'
+                }}
+              >
+                <DietaryBadge isVeg={false} /> Non-Veg
+              </button>
+            </div>
 
             <label className="zvendor-check-label">
               <input

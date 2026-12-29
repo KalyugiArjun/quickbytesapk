@@ -315,11 +315,11 @@ export const createOrder = async (req, res, next) => {
       throw txErr;
     }
 
-    // Notify customer
+    // Notify customer (NOT confirmed yet — wait until vendor explicitly accepts!)
     await Notification.create({
       userId: req.user.id,
-      title: 'Order Confirmed! 🍕',
-      message: `Your order #${orderNumber} from ${restaurant.name} has been placed successfully.`,
+      title: 'Order Placed — Waiting for Acceptance',
+      message: `Your order #${orderNumber} from ${restaurant.name} is placed and waiting for the stall to accept.`,
       type: 'order',
       link: `/orders/${order._id}`
     });
@@ -355,16 +355,16 @@ export const createOrder = async (req, res, next) => {
     const vendorEmail = vendorOwner?.email || restaurant.email || '';
     const vendorPhone = restaurant.phone || vendorOwner?.phone || '';
 
-    // 1. Customer confirmation: Email + WhatsApp
+    // 1. Customer order placed alert (NOT accepted yet — accepted alert fires when vendor accepts)
     sendEmail({
       to: req.user.email,
-      subject: `Order Confirmed: #${orderNumber} - TheQuickBites`,
-      text: `Hi ${req.user.name}, your order #${orderNumber} from ${restaurant.name} for Rs.${serverTotalAmount.toFixed(2)} is confirmed! Items: ${itemsSummaryText}.`,
+      subject: `Order Placed: #${orderNumber} (Waiting for Acceptance) - TheQuickBites`,
+      text: `Hi ${req.user.name}, your order #${orderNumber} from ${restaurant.name} for Rs.${serverTotalAmount.toFixed(2)} has been placed and is waiting for the stall to accept. Items: ${itemsSummaryText}.`,
       html: `
         <div style="font-family: Arial, sans-serif; background: #FAF8F3; color: #1C1C1C; padding: 24px; border-radius: 12px;">
-          <h2 style="color: #123524; margin: 0 0 8px 0;">TheQuickBites - Order Confirmed</h2>
+          <h2 style="color: #123524; margin: 0 0 8px 0;">TheQuickBites - Order Placed</h2>
           <p>Hi ${req.user.name},</p>
-          <p>Your order from <strong>${restaurant.name}</strong> has been placed successfully.</p>
+          <p>Your order from <strong>${restaurant.name}</strong> has been placed and is <strong>waiting for the stall vendor to accept</strong>. You will get another update as soon as it is accepted!</p>
           <hr style="border: none; border-top: 1px solid #EAE6DC; margin: 16px 0;" />
           <p><strong>Order Number:</strong> #${orderNumber}</p>
           <p><strong>Items:</strong> ${itemsSummaryText}</p>
@@ -378,7 +378,7 @@ export const createOrder = async (req, res, next) => {
     if (customerPhone) {
       sendWhatsAppMessage({
         to: customerPhone,
-        message: `*TheQuickBites Order Confirmed* ✅\n\nOrder: *#${orderNumber}*\nStall: ${restaurant.name}\nItems: ${itemsSummaryText}\nTotal: *₹${serverTotalAmount.toFixed(2)}* (${safePaymentMethod})\nAddress: ${deliveryAddress.street}, ${deliveryAddress.city}\n\nThank you for ordering!`
+        message: `*TheQuickBites Order Placed* 🕒\n\nOrder: *#${orderNumber}*\nStall: ${restaurant.name}\nItems: ${itemsSummaryText}\nTotal: *₹${serverTotalAmount.toFixed(2)}* (${safePaymentMethod})\nAddress: ${deliveryAddress.street}, ${deliveryAddress.city}\n\nWaiting for stall vendor to accept your order.`
       }).catch(console.error);
     }
 
@@ -595,12 +595,23 @@ export const updateOrderStatus = async (req, res, next) => {
       }
     }
 
-    // Create customer notification
-    const readableStatus = status.replace(/_/g, ' ').toUpperCase();
+    // Create customer notification (show "ACCEPTED" clearly when vendor confirms!)
+    const statusLabelMap = {
+      confirmed: 'ACCEPTED',
+      preparing: 'PREPARING',
+      ready: 'READY FOR PICKUP / DISPATCH',
+      out_for_delivery: 'OUT FOR DELIVERY',
+      delivered: 'DELIVERED',
+      cancelled: 'CANCELLED'
+    };
+    const readableStatus = statusLabelMap[status] || status.replace(/_/g, ' ').toUpperCase();
     await Notification.create({
       userId: order.customerId,
       title: `Order Update: #${order.orderNumber} is ${readableStatus}`,
-      message: comment || `Your order status changed to ${readableStatus}.`,
+      message:
+        status === 'confirmed'
+          ? `Great news! Stall vendor has accepted your order #${order.orderNumber}.`
+          : comment || `Your order status changed to ${readableStatus}.`,
       type: 'order',
       link: `/orders/${order._id}`
     });

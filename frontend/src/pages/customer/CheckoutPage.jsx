@@ -87,6 +87,7 @@ const CheckoutPage = () => {
   const {
     items,
     restaurant,
+    vendorGroups = [],
     itemCount,
     subtotal,
     deliveryFee,
@@ -401,43 +402,61 @@ const CheckoutPage = () => {
 
     setLoading(true);
     try {
-      const orderPayload = {
-        restaurantId: restaurant._id,
-        items: items.map((i) => ({
-          menuItemId: i._id,
-          name: i.name,
-          price: i.discountPrice || i.price,
-          quantity: i.quantity,
-          image: i.image,
-          isVeg: i.isVeg,
-          selectedAddOns: Array.isArray(i.selectedAddOns) ? i.selectedAddOns : [],
-          specialInstructions: i.specialInstructions || ''
-        })),
-        subtotal,
-        deliveryFee: effectiveDeliveryFee,
-        tax,
-        discount,
-        totalAmount: finalTotal,
-        appliedCoupon: coupon ? { code: coupon.code } : null,
-        deliveryType,
-        deliveryAddress: {
-          street:
-            deliveryType === 'pickup'
-              ? `Self Pickup: ${restaurant.name}`
-              : effectiveStreet,
-          city: city.trim() || 'Lucknow',
-          state: stateName.trim() || 'Uttar Pradesh',
-          zipCode: zipCode.trim() || '226010',
-          phone: phone.trim()
-        },
-        paymentMethod,
-        idempotencyKey: idempotencyKeyRef.current,
-        orderNotes: `${deliveryType === 'pickup' ? '[SELF PICKUP] ' : ''}${orderNotes}`
-      };
+      const groupsToOrder =
+        vendorGroups.length > 0
+          ? vendorGroups
+          : [{ restaurantId: restaurant._id, restaurantName: restaurant.name, items, subtotal }];
 
-      const res = await api.post('/orders', orderPayload);
+      const createdOrders = [];
+      const baseIdem = idempotencyKeyRef.current;
 
-      if (res.data?.success) {
+      for (let gi = 0; gi < groupsToOrder.length; gi += 1) {
+        const group = groupsToOrder[gi];
+        const groupSubtotal = Number(group.subtotal || 0);
+        const groupDiscount = gi === 0 ? discount : 0;
+        const groupTotal = Math.max(0, groupSubtotal + (gi === 0 ? effectiveDeliveryFee : 0) + (gi === 0 ? tax : 0) - groupDiscount);
+
+        const orderPayload = {
+          restaurantId: group.restaurantId,
+          items: group.items.map((i) => ({
+            menuItemId: i._id,
+            name: i.name,
+            price: i.discountPrice || i.price,
+            quantity: i.quantity,
+            image: i.image,
+            isVeg: i.isVeg,
+            selectedAddOns: Array.isArray(i.selectedAddOns) ? i.selectedAddOns : [],
+            specialInstructions: i.specialInstructions || ''
+          })),
+          subtotal: groupSubtotal,
+          deliveryFee: gi === 0 ? effectiveDeliveryFee : 0,
+          tax: gi === 0 ? tax : 0,
+          discount: groupDiscount,
+          totalAmount: groupTotal,
+          appliedCoupon: gi === 0 && coupon ? { code: coupon.code } : null,
+          deliveryType,
+          deliveryAddress: {
+            street:
+              deliveryType === 'pickup'
+                ? `Self Pickup: ${group.restaurantName}`
+                : effectiveStreet,
+            city: city.trim() || 'Lucknow',
+            state: stateName.trim() || 'Uttar Pradesh',
+            zipCode: zipCode.trim() || '226010',
+            phone: phone.trim()
+          },
+          paymentMethod,
+          idempotencyKey: `${baseIdem}-${group.restaurantId}`,
+          orderNotes: `${deliveryType === 'pickup' ? '[SELF PICKUP] ' : ''}${orderNotes}`
+        };
+
+        const res = await api.post('/orders', orderPayload);
+        if (res.data?.success && res.data.order) {
+          createdOrders.push(res.data.order);
+        }
+      }
+
+      if (createdOrders.length > 0) {
         idempotencyKeyRef.current =
           typeof crypto !== 'undefined' && crypto.randomUUID
             ? crypto.randomUUID()
@@ -454,8 +473,13 @@ const CheckoutPage = () => {
           }
         }
         clearCart();
-        showToast('Order confirmed! Khaao Pio Moj Karo!', 'success');
-        navigate(`/orders/${res.data.order._id}`);
+        if (createdOrders.length > 1) {
+          showToast(`${createdOrders.length} orders placed across stalls!`, 'success');
+          navigate('/orders');
+        } else {
+          showToast('Order placed! Waiting for stall acceptance.', 'success');
+          navigate(`/orders/${createdOrders[0]._id}`);
+        }
       }
     } catch (err) {
       const message =

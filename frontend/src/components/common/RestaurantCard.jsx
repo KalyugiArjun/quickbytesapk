@@ -40,7 +40,7 @@ const RestaurantCard = ({ restaurant }) => {
     toggleWishlistRestaurant(restaurant);
   };
 
-  const isClosed = restaurant.isOpen === false;
+  const isClosed = restaurant.isOpen === false || restaurant.isAcceptingOrders === false;
 
   return (
     <div

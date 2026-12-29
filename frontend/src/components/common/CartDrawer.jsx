@@ -21,6 +21,7 @@ const CartDrawer = () => {
   const {
     items,
     restaurant,
+    vendorGroups = [],
     itemCount,
     subtotal,
     deliveryFee,
@@ -129,7 +130,9 @@ const CartDrawer = () => {
               <div className="zsub-banner__text">
                 <strong>
                   {items.length > 0
-                    ? restaurant?.name || 'Local Street Vendor'
+                    ? vendorGroups.length > 1
+                      ? `${vendorGroups.length} Stalls in Cart`
+                      : restaurant?.name || vendorGroups[0]?.restaurantName || 'Local Street Vendor'
                     : 'Fresh Street Food Cart'}
                 </strong>
                 <span>
@@ -192,7 +195,14 @@ const CartDrawer = () => {
 
                     <div className="zcart-item-card__info">
                       <div className="zcart-item-card__top">
-                        <h5 className="zcart-item-card__name">{item.name}</h5>
+                        <div>
+                          <h5 className="zcart-item-card__name">{item.name}</h5>
+                          {vendorGroups.length > 1 && item.restaurantName && (
+                            <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#123524' }}>
+                              {item.restaurantName}
+                            </span>
+                          )}
+                        </div>
                         <button
                           type="button"
                           className="zcart-item-card__delete"
