@@ -93,6 +93,9 @@ const Sidebar = () => {
       <aside
         className={`dashboard-sidebar ${mobileOpen ? 'open' : ''}`}
         style={{
+          position: 'sticky',
+          top: '64px',
+          alignSelf: 'flex-start',
           width: '256px',
           height: 'calc(100vh - 64px)',
           backgroundColor: '#FFFFFF',
