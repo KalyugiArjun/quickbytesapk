@@ -9,6 +9,7 @@ import Coupon from '../models/Coupon.js';
 import Review from '../models/Review.js';
 import LedgerEntry from '../models/LedgerEntry.js';
 import { sendEmail } from '../utils/emailService.js';
+import { sendWhatsAppMessage, sendWhatsAppTemplate } from '../utils/whatsappService.js';
 
 // @desc    Admin: Get all platform users with order & spend summary
 // @route   GET /api/admin/users
@@ -457,6 +458,43 @@ export const updateVendorVerificationAdmin = async (req, res, next) => {
       success: true,
       message: `Vendor verification updated to ${restaurant.verificationStatus}`,
       vendor: restaurant
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Admin: Test live WhatsApp Cloud API delivery (text or template)
+// @route   POST /api/admin/whatsapp-test
+// @access  Private (Admin)
+export const testWhatsAppAdmin = async (req, res, next) => {
+  try {
+    const { to, message, templateName, languageCode } = req.body || {};
+    if (!to) {
+      return res.status(400).json({ success: false, message: 'Recipient phone number "to" is required' });
+    }
+
+    const configured = Boolean(
+      (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim() &&
+      (process.env.WHATSAPP_ACCESS_TOKEN || '').trim()
+    );
+
+    const result = templateName
+      ? await sendWhatsAppTemplate({
+          to,
+          templateName,
+          languageCode: languageCode || process.env.WHATSAPP_TEMPLATE_LANG || 'en_US'
+        })
+      : await sendWhatsAppMessage({
+          to,
+          message: message || 'Test alert from TheQuickBites WhatsApp Cloud API!'
+        });
+
+    res.status(result.success ? 200 : 502).json({
+      success: Boolean(result.success),
+      configured,
+      apiVersion: (process.env.WHATSAPP_API_VERSION || 'v25.0').trim(),
+      ...result
     });
   } catch (err) {
     next(err);
