@@ -9,8 +9,10 @@ import {
   RotateCcw,
   AlertOctagon,
   Store,
-  Sparkles
+  Sparkles,
+  MessageCircle
 } from 'lucide-react';
+import { buildCustomerToVendorWaLink } from '../../utils/whatsappLink';
 import api from '../../services/api';
 import OrderStatusStepper from '../../components/common/OrderStatusStepper';
 import Badge from '../../components/common/Badge';
@@ -352,9 +354,24 @@ const OrderTrackingPage = () => {
                   <span>{order.restaurantId?.phone || 'Verified Street Stall'}</span>
                 </div>
                 {order.restaurantId?.phone && (
-                  <a href={`tel:${order.restaurantId.phone}`} className="ztrack-call-btn">
-                    <Phone size={14} /> Call
-                  </a>
+                  <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                    <a href={`tel:${order.restaurantId.phone}`} className="ztrack-call-btn">
+                      <Phone size={14} /> Call
+                    </a>
+                    <a
+                      href={buildCustomerToVendorWaLink(order)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="ztrack-call-btn"
+                      style={{
+                        background: '#25D366',
+                        borderColor: '#25D366',
+                        color: '#FFFFFF'
+                      }}
+                    >
+                      <MessageCircle size={14} /> WhatsApp
+                    </a>
+                  </div>
                 )}
               </div>
             </div>

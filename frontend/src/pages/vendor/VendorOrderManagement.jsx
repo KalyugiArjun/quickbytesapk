@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, ShoppingBag, Eye, Phone, MapPin } from 'lucide-react';
+import { ChevronLeft, ShoppingBag, Eye, Phone, MapPin, MessageCircle } from 'lucide-react';
+import { buildVendorToCustomerWaLink } from '../../utils/whatsappLink';
 import api from '../../services/api';
 import Badge from '../../components/common/Badge';
 import Button from '../../components/common/Button';
@@ -288,9 +289,24 @@ const VendorOrderManagement = () => {
                   .join(', ')}
               </p>
               {selectedOrder.deliveryAddress?.phone && (
-                <a href={`tel:${selectedOrder.deliveryAddress.phone}`} className="ztrack-call-btn" style={{ alignSelf: 'flex-start', marginTop: '6px' }}>
-                  <Phone size={13} /> {selectedOrder.deliveryAddress.phone}
-                </a>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '6px' }}>
+                  <a href={`tel:${selectedOrder.deliveryAddress.phone}`} className="ztrack-call-btn">
+                    <Phone size={13} /> {selectedOrder.deliveryAddress.phone}
+                  </a>
+                  <a
+                    href={buildVendorToCustomerWaLink(selectedOrder)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ztrack-call-btn"
+                    style={{
+                      background: '#25D366',
+                      borderColor: '#25D366',
+                      color: '#FFFFFF'
+                    }}
+                  >
+                    <MessageCircle size={13} /> WhatsApp
+                  </a>
+                </div>
               )}
               {selectedOrder.orderNotes && (
                 <p style={{ margin: '6px 0 0 0', fontSize: '12px', color: '#B45309', fontWeight: 600 }}>
