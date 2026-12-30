@@ -103,12 +103,11 @@ const VendorRegisterPage = () => {
           if (res.ok) {
             const data = await res.json();
             const addr = data?.address || {};
-            const st = [
+            const streetParts = [
               addr.road || addr.neighbourhood || addr.suburb,
               addr.suburb && addr.suburb !== addr.city ? addr.suburb : ''
-            ]
-              .filter(Boolean)
-              .join(', ');
+            ].filter(Boolean);
+            const st = [...new Set(streetParts)].join(', ');
             if (st) setStreet(st);
             if (addr.city || addr.town || addr.village) {
               setCity(addr.city || addr.town || addr.village);
@@ -211,7 +210,7 @@ const VendorRegisterPage = () => {
     setLoading(false);
 
     if (res?.success) {
-      navigate('/vendor/dashboard');
+      navigate('/vendor/settings?setup=1');
     } else if (res?.message) {
       setErrorMsg(res.message);
     }

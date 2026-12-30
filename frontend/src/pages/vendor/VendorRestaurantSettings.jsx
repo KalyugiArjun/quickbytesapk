@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ChevronLeft,
   Store,
@@ -55,6 +55,8 @@ const VendorRestaurantSettings = () => {
   const { showToast } = useToast();
   const { t } = useLanguage();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const isNewVendorSetup = searchParams.get('setup') === '1';
 
   const bannerInputRef = useRef(null);
   const logoInputRef = useRef(null);
@@ -62,6 +64,8 @@ const VendorRestaurantSettings = () => {
   const cachedRest = api.getCached('/restaurants/vendor/me')?.restaurant;
   const [loading, setLoading] = useState(() => !cachedRest);
   const [saving, setSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState('');
+  const [saveError, setSaveError] = useState('');
   const [locating, setLocating] = useState(false);
   const [showManualCoords, setShowManualCoords] = useState(false);
   const [restaurantMeta, setRestaurantMeta] = useState(() => cachedRest || null);
@@ -79,9 +83,9 @@ const VendorRestaurantSettings = () => {
   const [email, setEmail] = useState(() => cachedRest?.email || '');
   const [bannerImage, setBannerImage] = useState(() => cachedRest?.bannerImage || '');
   const [logo, setLogo] = useState(() => cachedRest?.logo || '');
-  const [deliveryFee, setDeliveryFee] = useState(() => String(cachedRest?.deliveryFee ?? 15));
-  const [minOrderValue, setMinOrderValue] = useState(() => String(cachedRest?.minOrderValue ?? 49));
-  const [deliveryTimeMinutes, setDeliveryTimeMinutes] = useState(() => String(cachedRest?.deliveryTimeMinutes ?? 10));
+  const [deliveryFee, setDeliveryFee] = useState(() => (cachedRest?.deliveryFee != null ? String(cachedRest.deliveryFee) : '0'));
+  const [minOrderValue, setMinOrderValue] = useState(() => (cachedRest?.minOrderValue > 0 ? String(cachedRest.minOrderValue) : ''));
+  const [deliveryTimeMinutes, setDeliveryTimeMinutes] = useState(() => (cachedRest?.deliveryTimeMinutes > 0 ? String(cachedRest.deliveryTimeMinutes) : ''));
   const [latitude, setLatitude] = useState(() => (cachedRest?.latitude != null ? String(cachedRest.latitude) : ''));
   const [longitude, setLongitude] = useState(() => (cachedRest?.longitude != null ? String(cachedRest.longitude) : ''));
   const [offerText, setOfferText] = useState(() => cachedRest?.offerText || '');
@@ -113,9 +117,9 @@ const VendorRestaurantSettings = () => {
           setEmail(r.email || '');
           setBannerImage(r.bannerImage || '');
           setLogo(r.logo || '');
-          setDeliveryFee(String(r.deliveryFee ?? 15));
-          setMinOrderValue(String(r.minOrderValue ?? 49));
-          setDeliveryTimeMinutes(String(r.deliveryTimeMinutes ?? 10));
+          setDeliveryFee(r.deliveryFee != null ? String(r.deliveryFee) : '0');
+          setMinOrderValue(r.minOrderValue > 0 ? String(r.minOrderValue) : '');
+          setDeliveryTimeMinutes(r.deliveryTimeMinutes > 0 ? String(r.deliveryTimeMinutes) : '');
           setLatitude(r.latitude != null ? String(r.latitude) : '');
           setLongitude(r.longitude != null ? String(r.longitude) : '');
           setOfferText(r.offerText || '');
@@ -183,12 +187,11 @@ const VendorRestaurantSettings = () => {
           if (res.ok) {
             const data = await res.json();
             const addr = data?.address || {};
-            const st = [
+            const streetParts = [
               addr.road || addr.neighbourhood || addr.suburb,
               addr.suburb && addr.suburb !== addr.city ? addr.suburb : ''
-            ]
-              .filter(Boolean)
-              .join(', ');
+            ].filter(Boolean);
+            const st = [...new Set(streetParts)].join(', ');
             if (st) setStreet(st);
             if (addr.city || addr.town) setCity(addr.city || addr.town);
             if (addr.state) setStateName(addr.state);
@@ -223,8 +226,10 @@ const VendorRestaurantSettings = () => {
 
   const handleSaveSettings = async (e) => {
     e.preventDefault();
+    setSaveMessage('');
+    setSaveError('');
     if (!name.trim()) {
-      showToast('Stall name is required.', 'warning');
+      setSaveError('Stall name is required.');
       return;
     }
 
@@ -249,8 +254,11 @@ const VendorRestaurantSettings = () => {
         bannerImage: bannerImage.trim(),
         logo: logo.trim(),
         deliveryFee: Math.max(0, Number(deliveryFee) || 0),
-        minOrderValue: Math.max(0, Number(minOrderValue) || 0),
-        deliveryTimeMinutes: Math.max(1, Number(deliveryTimeMinutes) || 10),
+        minOrderValue: minOrderValue !== '' ? Math.max(0, Number(minOrderValue) || 0) : 0,
+        deliveryTimeMinutes:
+          deliveryTimeMinutes !== '' && Number(deliveryTimeMinutes) > 0
+            ? Number(deliveryTimeMinutes)
+            : null,
         ...(latitude !== '' && longitude !== '' && Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude))
           ? { latitude: Number(latitude), longitude: Number(longitude) }
           : {}),
@@ -268,10 +276,13 @@ const VendorRestaurantSettings = () => {
       const res = await api.put('/restaurants/vendor/me', payload);
       if (res.data?.success) {
         setRestaurantMeta(res.data.restaurant);
-        showToast('Stall updated! Changes are now live on Customer HomePage.', 'success');
+        setSaveMessage('Stall details saved & published live!');
+        if (isNewVendorSetup) {
+          navigate('/vendor/dashboard', { replace: true });
+        }
       }
     } catch (err) {
-      showToast(err.response?.data?.message || 'Failed to save stall settings', 'error');
+      setSaveError(err.response?.data?.message || 'Failed to save stall settings');
     } finally {
       setSaving(false);
     }
@@ -289,8 +300,11 @@ const VendorRestaurantSettings = () => {
     bannerImage: bannerImage || '/vendors/vendor-1.jpg',
     logo: logo || '/vendors/vendor-1.jpg',
     deliveryFee: Number(deliveryFee) || 0,
-    minOrderValue: Number(minOrderValue) || 0,
-    deliveryTimeMinutes: Number(deliveryTimeMinutes) || 10,
+    minOrderValue: minOrderValue !== '' ? Number(minOrderValue) || 0 : 0,
+    deliveryTimeMinutes:
+      deliveryTimeMinutes !== '' && Number(deliveryTimeMinutes) > 0
+        ? Number(deliveryTimeMinutes)
+        : null,
     offerText,
     isPureVeg,
     isOpen
@@ -351,6 +365,21 @@ const VendorRestaurantSettings = () => {
       </div>
 
       <form onSubmit={handleSaveSettings} className="container zsubpage-container home-stagger-grid">
+        {isNewVendorSetup && (
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: '14px',
+              background: '#EBF7EE',
+              border: '1px solid #BBF7D0',
+              color: '#123524',
+              fontSize: '13px',
+              fontWeight: 600
+            }}
+          >
+            🎉 Stall account created! Review or fill your basic stall details below (offer, timing, min order, UPI) and tap <strong>Save &amp; Go to Dashboard</strong>.
+          </div>
+        )}
         {/* Section 1: Photos */}
         <section className="zvendor-section-card">
           <div className="zvendor-head-title">
@@ -884,6 +913,17 @@ const VendorRestaurantSettings = () => {
           </div>
         </section>
 
+        {saveError && (
+          <div style={{ padding: '10px 12px', borderRadius: '10px', background: '#FEF2F2', border: '1px solid #FECACA', color: '#B91C1C', fontSize: '13px', fontWeight: 600 }}>
+            {saveError}
+          </div>
+        )}
+        {saveMessage && (
+          <div style={{ padding: '10px 12px', borderRadius: '10px', background: '#EBF7EE', border: '1px solid #BBF7D0', color: '#15803D', fontSize: '13px', fontWeight: 600 }}>
+            {saveMessage}
+          </div>
+        )}
+
         <Button
           variant="primary"
           size="lg"
@@ -892,7 +932,7 @@ const VendorRestaurantSettings = () => {
           loading={saving}
           icon={CheckCircle2}
         >
-          {t('savePublishLive')}
+          {isNewVendorSetup ? 'Save & Go to Dashboard' : t('savePublishLive')}
         </Button>
       </form>
     </div>

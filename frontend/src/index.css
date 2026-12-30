@@ -5555,14 +5555,19 @@ body:has(.qb-modal-overlay, .qb-dish-overlay, .qb-drawer-overlay) {
 }
 
 .vendor-detail__topbar {
-  position: absolute;
+  position: fixed;
   top: 14px;
   left: 14px;
   right: 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  z-index: 3;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.vendor-detail__topbar > * {
+  pointer-events: auto;
 }
 
 .vendor-detail__circle-btn {

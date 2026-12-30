@@ -22,13 +22,7 @@ const RestaurantCard = ({ restaurant }) => {
       : `${dist.toFixed(1).replace(/\.0$/, '')} km`;
   };
 
-  const offerText =
-    restaurant.offerText?.trim() ||
-    (restaurant.deliveryFee === 0
-      ? t('freeDeliveryLabel')
-      : restaurant.deliveryFee != null
-      ? `₹${restaurant.deliveryFee}`
-      : null);
+  const offerText = restaurant.offerText?.trim() || null;
 
   const handleCardClick = (e) => {
     if (e.target.closest('button')) return;
@@ -87,11 +81,6 @@ const RestaurantCard = ({ restaurant }) => {
 
       <div className="restaurant-card__body">
         <div className="restaurant-card__header">
-          <img
-            className="restaurant-card__logo"
-            src={restaurant.logo}
-            alt={restaurant.name}
-          />
           <div className="restaurant-card__titles">
             <div className="restaurant-card__name-row">
               <h3 className="restaurant-card__name">{restaurant.name}</h3>
@@ -103,21 +92,29 @@ const RestaurantCard = ({ restaurant }) => {
           </div>
         </div>
 
-        <div className="restaurant-card__footer">
-          <div className="restaurant-card__meta-item">
-            <Clock size={13} className="restaurant-card__meta-icon" />
-            <span>{restaurant.deliveryTimeMinutes ?? 10} {t('mins')}</span>
-          </div>
+        {(restaurant.deliveryTimeMinutes > 0 || restaurant.distanceKm != null || restaurant.minOrderValue > 0) && (
+          <div className="restaurant-card__footer">
+            {restaurant.deliveryTimeMinutes > 0 && (
+              <div className="restaurant-card__meta-item">
+                <Clock size={13} className="restaurant-card__meta-icon" />
+                <span>{restaurant.deliveryTimeMinutes} {t('mins')}</span>
+              </div>
+            )}
 
-          <div className="restaurant-card__meta-item">
-            <Bike size={13} className="restaurant-card__meta-icon" />
-            <span>{formatDistance(restaurant.distanceKm)}</span>
-          </div>
+            {restaurant.distanceKm != null && (
+              <div className="restaurant-card__meta-item">
+                <Bike size={13} className="restaurant-card__meta-icon" />
+                <span>{formatDistance(restaurant.distanceKm)}</span>
+              </div>
+            )}
 
-          <div className="restaurant-card__min-order">
-            {t('minOrderShort')} ₹{restaurant.minOrderValue ?? 49}
+            {restaurant.minOrderValue > 0 && (
+              <div className="restaurant-card__min-order">
+                {t('minOrderShort')} ₹{restaurant.minOrderValue}
+              </div>
+            )}
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

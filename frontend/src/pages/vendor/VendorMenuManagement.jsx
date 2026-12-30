@@ -66,6 +66,9 @@ const VendorMenuManagement = () => {
   const [spicyLevel, setSpicyLevel] = useState('medium');
   const [preparationTime, setPreparationTime] = useState('10');
   const [isBestseller, setIsBestseller] = useState(false);
+  const [variants, setVariants] = useState([]);
+  const [newVariantName, setNewVariantName] = useState('');
+  const [newVariantDelta, setNewVariantDelta] = useState('');
   const [addOns, setAddOns] = useState([]);
   const [newAddonName, setNewAddonName] = useState('');
   const [newAddonPrice, setNewAddonPrice] = useState('');
@@ -112,6 +115,9 @@ const VendorMenuManagement = () => {
     setSpicyLevel('medium');
     setPreparationTime('10');
     setIsBestseller(false);
+    setVariants([]);
+    setNewVariantName('');
+    setNewVariantDelta('');
     setAddOns([]);
     setNewAddonName('');
     setNewAddonPrice('');
@@ -131,6 +137,9 @@ const VendorMenuManagement = () => {
     setSpicyLevel(item.spicyLevel || 'medium');
     setPreparationTime(String(item.preparationTime ?? 10));
     setIsBestseller(Boolean(item.isBestseller));
+    setVariants(Array.isArray(item.variants) ? item.variants : []);
+    setNewVariantName('');
+    setNewVariantDelta('');
     setAddOns(Array.isArray(item.addOns) ? item.addOns : []);
     setNewAddonName('');
     setNewAddonPrice('');
@@ -156,6 +165,16 @@ const VendorMenuManagement = () => {
     } catch {
       showToast('Failed to process image', 'error');
     }
+  };
+
+  const handleAddVariant = () => {
+    if (!newVariantName.trim()) return;
+    setVariants((prev) => [
+      ...prev,
+      { name: newVariantName.trim(), priceDelta: Math.max(0, Number(newVariantDelta) || 0) }
+    ]);
+    setNewVariantName('');
+    setNewVariantDelta('');
   };
 
   const handleAddAddon = () => {
@@ -190,6 +209,7 @@ const VendorMenuManagement = () => {
         categoryName: categoryName.trim() || 'Chef Special',
         spicyLevel,
         preparationTime: Math.max(1, Number(preparationTime) || 10),
+        variants,
         addOns,
         isBestseller: Boolean(isBestseller)
       };
@@ -591,6 +611,48 @@ const VendorMenuManagement = () => {
                 <option value="spicy">Teekha / Spicy</option>
                 <option value="extra_spicy">Extra Spicy</option>
               </select>
+            </div>
+          </div>
+
+          {/* Dynamic Portion / Size Variants Editor */}
+          <div className="zvendor-modal-box">
+            <strong className="zvendor-modal-heading">Sizes / Portions (Optional)</strong>
+            <small style={{ display: 'block', fontSize: '11px', color: '#6B7280', marginBottom: '6px' }}>
+              Example: Regular (+₹0), Full Plate (+₹30), Jumbo (+₹60)
+            </small>
+            {variants.map((v, idx) => (
+              <div key={idx} className="ztrack-bill__row" style={{ alignItems: 'center' }}>
+                <span>
+                  {v.name} ({v.priceDelta > 0 ? `+₹${v.priceDelta}` : 'Base price'})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setVariants((prev) => prev.filter((_, i) => i !== idx))}
+                  className="zcheckout-clear-custom"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            ))}
+            <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
+              <input
+                type="text"
+                placeholder="e.g. Full Plate / Large"
+                value={newVariantName}
+                onChange={(e) => setNewVariantName(e.target.value)}
+                className="zcart-coupon-input"
+              />
+              <input
+                type="number"
+                placeholder="+₹"
+                value={newVariantDelta}
+                onChange={(e) => setNewVariantDelta(e.target.value)}
+                className="zcart-coupon-input"
+                style={{ maxWidth: '72px' }}
+              />
+              <Button type="button" variant="outline" size="sm" onClick={handleAddVariant}>
+                {t('add')}
+              </Button>
             </div>
           </div>
 

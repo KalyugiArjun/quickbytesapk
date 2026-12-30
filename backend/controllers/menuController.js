@@ -117,6 +117,7 @@ export const createMenuItem = async (req, res, next) => {
       categoryName,
       spicyLevel,
       preparationTime,
+      variants,
       addOns,
       isBestseller
     } = req.body;
@@ -133,6 +134,7 @@ export const createMenuItem = async (req, res, next) => {
       categoryName: categoryName || 'Chef Special',
       spicyLevel: spicyLevel || 'medium',
       preparationTime: Math.max(1, Number(preparationTime) || 20),
+      variants: Array.isArray(variants) ? variants : [],
       addOns: Array.isArray(addOns) ? addOns : [],
       isBestseller: Boolean(isBestseller)
     });
@@ -173,6 +175,7 @@ export const updateMenuItem = async (req, res, next) => {
       'categoryName',
       'spicyLevel',
       'preparationTime',
+      'variants',
       'addOns',
       'isBestseller',
       'isAvailable'

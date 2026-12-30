@@ -217,29 +217,50 @@ const HomePage = () => {
     if (coordinates?.lat != null && coordinates?.lng != null) {
       restParams.set('lat', String(coordinates.lat));
       restParams.set('lng', String(coordinates.lng));
-      restParams.set('radiusKm', String(radiusKm || 15));
     }
     const restUrl = restParams.toString() ? `/restaurants?${restParams.toString()}` : '/restaurants';
     if (!api.getCached(restUrl)) {
       setLoading(true);
     }
 
-    Promise.all([
-      api.get(restUrl),
-      api.get('/categories'),
-      api.get('/menu?homeOnly=true'),
-      api.get('/coupons'),
-      api.get('/admin/site-config').catch(() => ({ data: null }))
-    ])
-      .then(([resRest, resCat, resMenu, resCoupons, resConfig]) => {
+    // Stream each endpoint independently so HomePage shows stalls & dishes instantly
+    api
+      .get(restUrl)
+      .then((resRest) => {
         if (cancelled) return;
         if (resRest.data?.success) setRestaurants(resRest.data.data || []);
-        if (resCat.data?.success) setCategories(resCat.data.categories || []);
-        if (resMenu.data?.success) setDishes((resMenu.data.items || []).map(normalizeDish));
-        if (resConfig?.data?.success && resConfig.data.config) {
-          setSiteConfig(resConfig.data.config);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.error('Failed to load restaurants:', err);
         }
-        if (resCoupons.data?.success) {
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    api
+      .get('/menu?homeOnly=true')
+      .then((resMenu) => {
+        if (!cancelled && resMenu.data?.success) {
+          setDishes((resMenu.data.items || []).map(normalizeDish));
+        }
+      })
+      .catch(() => {});
+
+    api
+      .get('/categories')
+      .then((resCat) => {
+        if (!cancelled && resCat.data?.success) {
+          setCategories(resCat.data.categories || []);
+        }
+      })
+      .catch(() => {});
+
+    api
+      .get('/coupons')
+      .then((resCoupons) => {
+        if (!cancelled && resCoupons.data?.success) {
           const mapped = (resCoupons.data.coupons || []).map((c) => ({
             code: c.code,
             badge: c.title || 'Featured Deal',
@@ -252,15 +273,16 @@ const HomePage = () => {
           setOffers(mapped);
         }
       })
-      .catch((err) => {
-        if (!cancelled) {
-          console.error('Failed to load home data:', err);
-          showToast('Could not reach QuickBite server', 'error');
+      .catch(() => {});
+
+    api
+      .get('/admin/site-config')
+      .then((resConfig) => {
+        if (!cancelled && resConfig?.data?.success && resConfig.data.config) {
+          setSiteConfig(resConfig.data.config);
         }
       })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+      .catch(() => {});
 
     return () => {
       cancelled = true;

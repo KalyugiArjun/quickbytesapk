@@ -117,19 +117,19 @@ const restaurantSchema = new mongoose.Schema(
     },
     deliveryFee: {
       type: Number,
-      default: 35
+      default: 0
     },
     minOrderValue: {
       type: Number,
-      default: 149
+      default: 0
     },
     deliveryTimeMinutes: {
       type: Number,
-      default: 10
+      default: null
     },
     distanceKm: {
       type: Number,
-      default: 0.6
+      default: null
     },
     offerText: {
       type: String,

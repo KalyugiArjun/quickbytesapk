@@ -35,7 +35,7 @@ const FoodDetailModal = ({ isOpen, onClose, dish, restaurant }) => {
   useEffect(() => {
     clearTimers();
     if (dish && isOpen) {
-      setSelectedVariant(dish.variants?.[0] || { name: 'Regular', priceDelta: 0 });
+      setSelectedVariant(dish.variants?.length ? dish.variants[0] : null);
       setSelectedAddOns([]);
       setQuantity(1);
       setPackPhase('idle');
@@ -136,49 +136,8 @@ const FoodDetailModal = ({ isOpen, onClose, dish, restaurant }) => {
     );
   };
 
-  const availableVariants = dish.variants?.length
-    ? dish.variants
-    : [
-        { name: 'Regular', priceDelta: 0 },
-        { name: 'Full Plate', priceDelta: 30 },
-        { name: 'Jumbo Pack', priceDelta: 60 }
-      ];
-
-  const isDrinkOrSweet = /chai|lassi|coffee|sweet|jamun|drink|shake/i.test(
-    `${dish.categoryName || ''} ${dish.name || ''}`
-  );
-
-  const availableAddOns = dish.addOns?.length
-    ? dish.addOns
-    : isDrinkOrSweet
-    ? [
-        {
-          name: 'Extra Malai & Kesar',
-          price: 15,
-          image:
-            'https://images.unsplash.com/photo-1553530666-ba11a7da3888?auto=format&fit=crop&w=200&q=80'
-        },
-        {
-          name: 'Kulhad Serve',
-          price: 10,
-          image:
-            'https://images.unsplash.com/photo-1571934811356-5cc061b6821f?auto=format&fit=crop&w=200&q=80'
-        }
-      ]
-    : [
-        {
-          name: 'Butter / Cheese',
-          price: 20,
-          image:
-            'https://images.unsplash.com/photo-1628088062854-d1870b4553da?auto=format&fit=crop&w=200&q=80'
-        },
-        {
-          name: 'Spicy Chutney',
-          price: 10,
-          image:
-            'https://images.unsplash.com/photo-1541544741938-0af808871cc0?auto=format&fit=crop&w=200&q=80'
-        }
-      ];
+  const availableVariants = Array.isArray(dish.variants) ? dish.variants : [];
+  const availableAddOns = Array.isArray(dish.addOns) ? dish.addOns : [];
 
   const vendorTitle = restaurant?.name || dish.restaurantName || 'Local Street Vendor';
   const prepText =
@@ -400,38 +359,41 @@ const FoodDetailModal = ({ isOpen, onClose, dish, restaurant }) => {
             </div>
           </div>
 
-          {/* Portion Selector Cards */}
-          <div className="qb-plate-variants">
-            {availableVariants.slice(0, 3).map((variant, idx) => {
-              const isSelected = selectedVariant?.name === variant.name;
-              const size = variantThumbSizes[idx] || 44;
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  className={`qb-plate-variant-btn ${
-                    isSelected ? 'qb-plate-variant-btn--active' : ''
-                  }`}
-                  onClick={() => handleVariantChange(variant)}
-                >
-                  <div className="qb-plate-variant-thumb-slot">
-                    <div
-                      className="qb-plate-variant-thumb"
-                      style={{ width: size, height: size }}
-                    >
-                      <img src={dish.image} alt={variant.name} />
+          {/* Portion Selector Cards (ONLY shown if vendor configured variants) */}
+          {availableVariants.length > 0 && (
+            <div className="qb-plate-variants">
+              {availableVariants.map((variant, idx) => {
+                const isSelected = selectedVariant?.name === variant.name;
+                const size = variantThumbSizes[idx] || 36;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    className={`qb-plate-variant-btn ${
+                      isSelected ? 'qb-plate-variant-btn--active' : ''
+                    }`}
+                    onClick={() => handleVariantChange(variant)}
+                  >
+                    <div className="qb-plate-variant-thumb-slot">
+                      <div
+                        className="qb-plate-variant-thumb"
+                        style={{ width: size, height: size }}
+                      >
+                        <img src={dish.image} alt={variant.name} />
+                      </div>
                     </div>
-                  </div>
-                  <strong>{variant.name}</strong>
-                  <small className={isSelected ? 'qb-plate-variant-price--active' : ''}>
-                    {variant.priceDelta > 0 ? `+${formatCur(variant.priceDelta)}` : 'Standard'}
-                  </small>
-                </button>
-              );
-            })}
-          </div>
+                    <strong>{variant.name}</strong>
+                    <small className={isSelected ? 'qb-plate-variant-price--active' : ''}>
+                      {variant.priceDelta > 0 ? `+${formatCur(variant.priceDelta)}` : 'Standard'}
+                    </small>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
-          {/* Extras & Add-ons (Tap to Fly onto Plate!) */}
+          {/* Extras & Add-ons (ONLY shown if vendor configured add-ons) */}
+          {availableAddOns.length > 0 && (
           <div className="qb-plate-addons-section">
             <div className="qb-plate-addons-head">
               <h4>Add Extras to Plate</h4>
@@ -475,6 +437,7 @@ const FoodDetailModal = ({ isOpen, onClose, dish, restaurant }) => {
               })}
             </div>
           </div>
+          )}
         </div>
 
         {/* Sticky Bottom Qty + Add to Cart CTA */}

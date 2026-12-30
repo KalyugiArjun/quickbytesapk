@@ -79,6 +79,12 @@ const menuItemSchema = new mongoose.Schema(
       type: Number,
       default: 0
     },
+    variants: [
+      {
+        name: { type: String, required: true },
+        priceDelta: { type: Number, required: true, default: 0 }
+      }
+    ],
     addOns: [
       {
         name: { type: String, required: true },
