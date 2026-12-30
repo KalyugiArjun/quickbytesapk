@@ -157,6 +157,7 @@ const CheckoutPage = () => {
   const [cardExpiry, setCardExpiry] = useState('');
   const [cardCvv, setCardCvv] = useState('');
   const [loading, setLoading] = useState(false);
+  const [orderError, setOrderError] = useState('');
 
   // Coupons
   const [availableCoupons, setAvailableCoupons] = useState([]);
@@ -362,9 +363,12 @@ const CheckoutPage = () => {
 
   const handlePlaceOrder = async (e) => {
     e?.preventDefault();
+    setOrderError('');
 
     if (!isAuthenticated) {
-      showToast('Please log in to complete your order.', 'warning');
+      const msg = 'Please log in to complete your order.';
+      setOrderError(msg);
+      showToast(msg, 'warning');
       navigate('/login');
       return;
     }
@@ -373,30 +377,37 @@ const CheckoutPage = () => {
       deliveryType === 'delivery' &&
       (!effectiveStreet || !city.trim() || !zipCode.trim() || !phone.trim())
     ) {
-      showToast('Please enter delivery address, city, PIN code & phone number.', 'warning');
+      const msg = 'Please fill delivery address, city, PIN code & mobile number above.';
+      setOrderError(msg);
+      showToast(msg, 'warning');
       return;
     }
 
     if (deliveryType === 'pickup' && !phone.trim()) {
-      showToast('Please enter your phone number for pickup updates.', 'warning');
+      const msg = 'Please enter your mobile number for pickup updates.';
+      setOrderError(msg);
+      showToast(msg, 'warning');
       return;
     }
 
     if (paymentMethod === 'UPI' && !upiId.trim()) {
-      showToast('Please enter your UPI ID (e.g. name@okaxis)', 'warning');
+      const msg = 'Please enter your UPI ID (e.g. name@okaxis) or select Cash on Delivery.';
+      setOrderError(msg);
+      showToast(msg, 'warning');
       return;
     }
 
     if (paymentMethod === 'CARD' && (!cardNumber.trim() || !cardExpiry.trim() || !cardCvv.trim())) {
-      showToast('Please enter card details to continue.', 'warning');
+      const msg = 'Please enter card details or select Cash on Delivery.';
+      setOrderError(msg);
+      showToast(msg, 'warning');
       return;
     }
 
     if (paymentMethod === 'WALLET' && walletBalance < finalTotal) {
-      showToast(
-        `Insufficient wallet balance (₹${walletBalance.toFixed(2)}). Please choose Cash on Delivery.`,
-        'error'
-      );
+      const msg = `Insufficient wallet balance (₹${walletBalance.toFixed(2)}). Please choose Cash on Delivery.`;
+      setOrderError(msg);
+      showToast(msg, 'error');
       return;
     }
 
@@ -405,19 +416,29 @@ const CheckoutPage = () => {
       const groupsToOrder =
         vendorGroups.length > 0
           ? vendorGroups
-          : [{ restaurantId: restaurant._id, restaurantName: restaurant.name, items, subtotal }];
+          : restaurant?._id
+          ? [{ restaurantId: restaurant._id, restaurantName: restaurant.name, items, subtotal }]
+          : [];
+
+      if (groupsToOrder.length === 0 || groupsToOrder.some((g) => !g.restaurantId)) {
+        const msg = 'Cart item is missing stall info. Please clear cart and add the dish again.';
+        setOrderError(msg);
+        showToast(msg, 'error');
+        return;
+      }
 
       const createdOrders = [];
       const baseIdem = idempotencyKeyRef.current;
 
       for (let gi = 0; gi < groupsToOrder.length; gi += 1) {
         const group = groupsToOrder[gi];
+        const safeRestId = typeof group.restaurantId === 'object' ? group.restaurantId._id : String(group.restaurantId);
         const groupSubtotal = Number(group.subtotal || 0);
         const groupDiscount = gi === 0 ? discount : 0;
         const groupTotal = Math.max(0, groupSubtotal + (gi === 0 ? effectiveDeliveryFee : 0) + (gi === 0 ? tax : 0) - groupDiscount);
 
         const orderPayload = {
-          restaurantId: group.restaurantId,
+          restaurantId: safeRestId,
           items: group.items.map((i) => ({
             menuItemId: i._id,
             name: i.name,
@@ -446,7 +467,7 @@ const CheckoutPage = () => {
             phone: phone.trim()
           },
           paymentMethod,
-          idempotencyKey: `${baseIdem}-${group.restaurantId}`,
+          idempotencyKey: `${baseIdem}-${safeRestId}`,
           orderNotes: `${deliveryType === 'pickup' ? '[SELF PICKUP] ' : ''}${orderNotes}`
         };
 
@@ -485,6 +506,7 @@ const CheckoutPage = () => {
       const message =
         err.response?.data?.message ||
         'Order could not be placed. Please check your connection and try again.';
+      setOrderError(message);
       showToast(message, 'error');
     } finally {
       setLoading(false);
@@ -1106,6 +1128,23 @@ const CheckoutPage = () => {
                       {[effectiveStreet, city, zipCode].filter(Boolean).join(', ')}
                     </strong>
                   </div>
+                </div>
+              )}
+
+              {orderError && (
+                <div
+                  style={{
+                    marginBottom: '12px',
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    background: '#FEF2F2',
+                    border: '1px solid #FECACA',
+                    color: '#B91C1C',
+                    fontSize: '12.5px',
+                    fontWeight: 600
+                  }}
+                >
+                  {orderError}
                 </div>
               )}
 

@@ -57,24 +57,35 @@ export const CartProvider = ({ children }) => {
     localStorage.setItem(restKey, JSON.stringify(restaurant));
   }, [items, restaurant, cartKey, restKey]);
 
-  const addToCart = (dish, currentRestaurant) => {
+  const normalizeRestId = (val) => {
+    if (!val) return '';
+    if (typeof val === 'object') return String(val._id || val.id || '');
+    return String(val);
+  };
+
+  const addToCart = (dish, currentRestaurant, qty = 1) => {
     if (currentRestaurant?.isOpen === false || currentRestaurant?.isAcceptingOrders === false) {
       showToast('This stall is currently closed.', 'warning');
       return;
     }
 
-    const rId = currentRestaurant?._id || dish?.restaurantId;
-    const rName = currentRestaurant?.name || dish?.restaurantName || 'Local Stall';
+    const rId = normalizeRestId(currentRestaurant?._id || dish?.restaurantId);
+    const rName =
+      currentRestaurant?.name ||
+      (typeof dish?.restaurantId === 'object' ? dish.restaurantId?.name : '') ||
+      dish?.restaurantName ||
+      'Local Stall';
+    const addQty = Math.max(1, Number(qty) || 1);
 
-    if (!restaurant && currentRestaurant) {
-      setRestaurant(currentRestaurant);
+    if (!restaurant && currentRestaurant && rId) {
+      setRestaurant({ ...currentRestaurant, _id: rId, name: rName });
     }
 
     setItems((prev) => {
       const existing = prev.find((i) => i._id === dish._id);
       if (existing) {
         return prev.map((i) =>
-          i._id === dish._id ? { ...i, quantity: i.quantity + 1 } : i
+          i._id === dish._id ? { ...i, quantity: i.quantity + addQty, restaurantId: i.restaurantId ? normalizeRestId(i.restaurantId) : rId, restaurantName: i.restaurantName || rName } : i
         );
       }
       return [
@@ -83,7 +94,7 @@ export const CartProvider = ({ children }) => {
           ...dish,
           restaurantId: rId,
           restaurantName: rName,
-          quantity: 1
+          quantity: addQty
         }
       ];
     });
@@ -152,12 +163,17 @@ export const CartProvider = ({ children }) => {
   // Group cart items by vendor so customers can seamlessly order from multiple stalls at once
   const vendorGroupsMap = new Map();
   items.forEach((it) => {
-    const rId = it.restaurantId || restaurant?._id || 'default';
-    const rName = it.restaurantName || restaurant?.name || 'Local Stall';
-    if (!vendorGroupsMap.has(rId)) {
-      vendorGroupsMap.set(rId, { restaurantId: rId, restaurantName: rName, items: [], subtotal: 0 });
+    const rId = normalizeRestId(it.restaurantId || restaurant?._id);
+    const rName =
+      it.restaurantName ||
+      (typeof it.restaurantId === 'object' ? it.restaurantId?.name : '') ||
+      restaurant?.name ||
+      'Local Stall';
+    const key = rId || 'default';
+    if (!vendorGroupsMap.has(key)) {
+      vendorGroupsMap.set(key, { restaurantId: rId, restaurantName: rName, items: [], subtotal: 0 });
     }
-    const g = vendorGroupsMap.get(rId);
+    const g = vendorGroupsMap.get(key);
     g.items.push(it);
     g.subtotal += Number(it.discountPrice || it.price || 0) * Number(it.quantity || 1);
   });
