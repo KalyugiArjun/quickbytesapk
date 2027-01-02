@@ -117,7 +117,11 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
 }));
 
-app.use('/api', apiRateLimiter);
+app.use('/api', (req, res, next) => {
+  // Don't charge SSE stream reconnects or uptime health pings against API quota
+  if (req.path === '/health' || req.path === '/orders/stream') return next();
+  return apiRateLimiter(req, res, next);
+});
 
 // Logger in dev
 if (process.env.NODE_ENV === 'development') {

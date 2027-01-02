@@ -113,14 +113,14 @@ export const createRateLimiter = ({
 
 export const authRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
-  max: 20,
+  max: 30,
   keyPrefix: 'auth',
   message: 'Too many authentication attempts. Please wait 15 minutes and try again.'
 });
 
 export const apiRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
-  max: 400,
+  max: 1500,
   keyPrefix: 'api',
   message: 'Too many API requests from this IP. Please slow down and try again shortly.'
 });
