@@ -331,6 +331,7 @@ export const createOrder = async (req, res, next) => {
               discount: serverDiscount,
               totalAmount: serverTotalAmount,
               appliedCoupon: verifiedCoupon || undefined,
+              deliveryType: deliveryType === 'pickup' ? 'pickup' : 'delivery',
               deliveryAddress: safeDeliveryAddress,
               paymentMethod: safePaymentMethod,
               paymentStatus,
@@ -552,7 +553,7 @@ export const getOrderById = async (req, res, next) => {
 export const updateOrderStatus = async (req, res, next) => {
   try {
     const { status, comment, driverInfo, cancellationReason } = req.body;
-    const order = await Order.findById(req.params.id);
+    const order = await Order.findById(req.params.id).select('+deliveryOtpHash');
 
     if (!order) {
       return res.status(404).json({ success: false, message: 'Order not found' });
@@ -704,6 +705,7 @@ export const updateOrderStatus = async (req, res, next) => {
     // Create customer notification (show "ACCEPTED" clearly when vendor confirms!)
     const statusLabelMap = {
       confirmed: 'ACCEPTED',
+      rejected: 'REJECTED',
       preparing: 'PREPARING',
       ready: 'READY FOR PICKUP / DISPATCH',
       out_for_delivery: 'OUT FOR DELIVERY',
@@ -772,10 +774,14 @@ export const updateOrderStatus = async (req, res, next) => {
       }).catch(console.error);
     }
 
+    const safeUpdatedOrder = order.toObject();
+    delete safeUpdatedOrder.deliveryOtpHash;
+    delete safeUpdatedOrder.deliveryOtpEnc;
+
     res.status(200).json({
       success: true,
       message: `Order status updated to ${status}`,
-      order
+      order: safeUpdatedOrder
     });
   } catch (err) {
     next(err);
@@ -861,13 +867,18 @@ export const cancelOrder = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Order is already cancelled' });
     }
 
-    if (['preparing', 'out_for_delivery', 'delivered'].includes(order.orderStatus)) {
+    if (order.orderStatus === 'rejected') {
+      return res.status(400).json({ success: false, message: 'Order was already rejected by the stall.' });
+    }
+
+    if (['preparing', 'ready', 'out_for_delivery', 'delivered'].includes(order.orderStatus)) {
       return res.status(400).json({
         success: false,
-        message: 'Cannot cancel order because kitchen is already preparing or it is out for delivery.'
+        message: 'Cannot cancel order because kitchen is already preparing, it is ready, or it is out for delivery.'
       });
     }
 
+    const previousCancelStatus = order.orderStatus;
     order.orderStatus = 'cancelled';
     order.vendorLiveLocation = {
       latitude: null,
@@ -908,6 +919,7 @@ export const cancelOrder = async (req, res, next) => {
     }
 
     await order.save();
+    await recordAudit(order._id, previousCancelStatus, 'cancelled', req.user, order.cancellationReason);
 
     const populatedCancelled = await Order.findById(order._id)
       .populate('customerId', 'name email phone')
@@ -1292,10 +1304,14 @@ export const verifyDeliveryOtpAndComplete = async (req, res, next) => {
     pushOrderEventToUser(order.customerId, 'order:updated', { order: populated || order, status: 'delivered' });
     pushOrderEventToUser(req.user._id, 'order:updated', { order: populated || order, status: 'delivered' });
 
+    const safeCompletedOrder = order.toObject();
+    delete safeCompletedOrder.deliveryOtpHash;
+    delete safeCompletedOrder.deliveryOtpEnc;
+
     return res.status(200).json({
       success: true,
       message: 'OTP verified! Order marked as DELIVERED.',
-      order
+      order: safeCompletedOrder
     });
   } catch (err) {
     next(err);
