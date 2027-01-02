@@ -1,30 +1,74 @@
 import Review from '../models/Review.js';
 import Restaurant from '../models/Restaurant.js';
+import Order from '../models/Order.js';
 
-// @desc    Add review for restaurant
+// @desc    Add review for restaurant (1 review per order per customer)
 // @route   POST /api/reviews
 // @access  Private (Customer)
 export const createReview = async (req, res, next) => {
   try {
     const { restaurantId, orderId, rating, comment } = req.body;
 
+    const parsedRating = Number(rating);
+    if (!Number.isFinite(parsedRating) || parsedRating < 1 || parsedRating > 5) {
+      return res.status(400).json({ success: false, message: 'Please provide a rating between 1 and 5.' });
+    }
+    const cleanComment = typeof comment === 'string' ? comment.trim() : '';
+    if (!cleanComment) {
+      return res.status(400).json({ success: false, message: 'Please write a short feedback comment.' });
+    }
+
     const restaurant = await Restaurant.findById(restaurantId);
     if (!restaurant) {
       return res.status(404).json({ success: false, message: 'Restaurant not found' });
     }
 
-    const review = await Review.create({
-      customerId: req.user.id,
-      customerName: req.user.name,
-      customerAvatar: req.user.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
-      restaurantId,
-      orderId,
-      rating: Number(rating),
-      comment
-    });
+    if (orderId) {
+      const order = await Order.findById(orderId).select('customerId restaurantId').lean();
+      if (!order) {
+        return res.status(404).json({ success: false, message: 'Order not found' });
+      }
+      if (String(order.customerId) !== String(req.user.id)) {
+        return res.status(403).json({ success: false, message: 'Not authorized to review this order.' });
+      }
+      if (String(order.restaurantId) !== String(restaurantId)) {
+        return res.status(400).json({ success: false, message: 'Order does not belong to this stall.' });
+      }
+      const existing = await Review.findOne({ orderId, customerId: req.user.id }).select('_id rating').lean();
+      if (existing) {
+        return res.status(409).json({
+          success: false,
+          alreadyReviewed: true,
+          reviewRating: existing.rating,
+          message: 'You have already reviewed this order.'
+        });
+      }
+    }
+
+    let review;
+    try {
+      review = await Review.create({
+        customerId: req.user.id,
+        customerName: req.user.name,
+        customerAvatar: req.user.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
+        restaurantId,
+        ...(orderId ? { orderId } : {}),
+        rating: Math.round(parsedRating),
+        comment: cleanComment
+      });
+    } catch (err) {
+      if (err && err.code === 11000) {
+        return res.status(409).json({
+          success: false,
+          alreadyReviewed: true,
+          message: 'You have already reviewed this order.'
+        });
+      }
+      throw err;
+    }
 
     // Recalculate restaurant average rating
-    const reviews = await Review.find({ restaurantId });
+    const reviews = await Review.find({ restaurantId }).select('rating').lean();
     const totalReviews = reviews.length;
     const avgRating = reviews.reduce((acc, curr) => acc + curr.rating, 0) / totalReviews;
 

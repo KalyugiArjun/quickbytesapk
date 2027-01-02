@@ -1,5 +1,6 @@
 import Order from '../models/Order.js';
 import Restaurant from '../models/Restaurant.js';
+import Review from '../models/Review.js';
 import MenuItem from '../models/MenuItem.js';
 import User from '../models/User.js';
 import Notification from '../models/Notification.js';
@@ -498,9 +499,28 @@ export const createOrder = async (req, res, next) => {
 // @access  Private (Customer)
 export const getCustomerOrders = async (req, res, next) => {
   try {
-    const orders = await Order.find({ customerId: req.user.id })
+    const rawOrders = await Order.find({ customerId: req.user.id })
       .populate('restaurantId', 'name logo bannerImage phone address')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const orderIds = rawOrders.map((o) => o._id);
+    const reviews = orderIds.length
+      ? await Review.find({ customerId: req.user.id, orderId: { $in: orderIds } })
+          .select('orderId rating comment')
+          .lean()
+      : [];
+    const reviewByOrder = new Map(reviews.map((r) => [String(r.orderId), r]));
+
+    const orders = rawOrders.map((o) => {
+      const rev = reviewByOrder.get(String(o._id));
+      return {
+        ...o,
+        hasReviewed: Boolean(rev),
+        reviewRating: rev ? rev.rating : null,
+        reviewComment: rev ? rev.comment : ''
+      };
+    });
 
     res.status(200).json({
       success: true,
@@ -547,6 +567,14 @@ export const getOrderById = async (req, res, next) => {
     const orderJson = order.toObject();
     delete orderJson.deliveryOtpHash;
     delete orderJson.deliveryOtpEnc;
+    if (isCustomerOwner) {
+      const rev = await Review.findOne({ orderId: order._id, customerId: req.user.id })
+        .select('rating comment')
+        .lean();
+      orderJson.hasReviewed = Boolean(rev);
+      orderJson.reviewRating = rev ? rev.rating : null;
+      orderJson.reviewComment = rev ? rev.comment : '';
+    }
     // Expose vendor's own UPI ID only for direct-to-vendor UPI payment on delivery
     if (order.paymentMethod === 'UPI' && order.restaurantId?.upiId) {
       orderJson.vendorUpiId = order.restaurantId.upiId;
