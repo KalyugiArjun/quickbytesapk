@@ -39,7 +39,7 @@ const PORT = process.env.PORT || 5000;
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
-// Security headers, lightweight gzip compression & body parser
+// Security headers, lightweight async gzip compression & body parser
 app.use(securityHeaders);
 app.use((req, res, next) => {
   const acceptEncoding = req.headers['accept-encoding'] || '';
@@ -51,12 +51,17 @@ app.use((req, res, next) => {
       if (jsonStr.length < 1024 || res.headersSent) {
         return origJson(body);
       }
-      const compressed = zlib.gzipSync(Buffer.from(jsonStr));
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.setHeader('Content-Encoding', 'gzip');
-      res.setHeader('Vary', 'Accept-Encoding');
-      res.setHeader('Content-Length', compressed.length);
-      return res.end(compressed);
+      zlib.gzip(Buffer.from(jsonStr), (gzErr, compressed) => {
+        if (gzErr || res.headersSent) {
+          return origJson(body);
+        }
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader('Content-Length', compressed.length);
+        res.end(compressed);
+      });
+      return res;
     } catch {
       return origJson(body);
     }

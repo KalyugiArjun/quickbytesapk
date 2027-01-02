@@ -131,10 +131,11 @@ export const deleteUserAdmin = async (req, res, next) => {
 // @access  Public
 export const getSiteConfig = async (req, res, next) => {
   try {
-    let config = await SiteConfig.findOne({ key: 'global' });
+    let config = await SiteConfig.findOne({ key: 'global' }).lean();
     if (!config) {
       config = await SiteConfig.create({ key: 'global' });
     }
+    res.setHeader('Cache-Control', 'public, max-age=30');
     res.status(200).json({ success: true, config });
   } catch (err) {
     next(err);

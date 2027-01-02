@@ -1,12 +1,12 @@
 import MenuItem from '../models/MenuItem.js';
 import Restaurant from '../models/Restaurant.js';
 
-// @desc    Get all menu items across restaurants (with optional filters)
+// @desc    Get all menu items across restaurants (with optional filters & pagination)
 // @route   GET /api/menu
 // @access  Public
 export const getAllMenuItems = async (req, res, next) => {
   try {
-    const { isVeg, search, category, includeUnavailable, homeOnly } = req.query;
+    const { isVeg, search, category, includeUnavailable, homeOnly, compact, page, limit } = req.query;
     const filter = {};
 
     if (includeUnavailable !== 'true') {
@@ -35,13 +35,36 @@ export const getAllMenuItems = async (req, res, next) => {
       ];
     }
 
-    const items = await MenuItem.find(filter)
-      .populate('restaurantId', 'name logo deliveryTimeMinutes deliveryFee isOpen isPureVeg isApproved priorityOrder')
+    const useCompact = compact === '1' || compact === 'true';
+    const projection = useCompact
+      ? 'name description price discountPrice portionSize image isVeg isAvailable preparationTime categoryName rating isBestseller showOnHome homePriority restaurantId variants addOns'
+      : '-__v';
+    const restPopFields = useCompact
+      ? 'name deliveryTimeMinutes isOpen isAcceptingOrders isPureVeg isApproved priorityOrder'
+      : 'name logo deliveryTimeMinutes deliveryFee isOpen isPureVeg isApproved priorityOrder';
+
+    const parsedLimit = limit ? Math.min(100, Math.max(1, Number(limit) || 20)) : 0;
+    const parsedPage = page ? Math.max(1, Number(page) || 1) : 1;
+
+    let query = MenuItem.find(filter)
+      .select(projection)
+      .populate('restaurantId', restPopFields)
       .sort({ homePriority: -1, isBestseller: -1, rating: -1, createdAt: -1 });
+
+    let total = null;
+    if (parsedLimit > 0) {
+      total = await MenuItem.countDocuments(filter);
+      query = query.skip((parsedPage - 1) * parsedLimit).limit(parsedLimit);
+    }
+
+    const items = await query.lean();
 
     res.status(200).json({
       success: true,
       count: items.length,
+      ...(parsedLimit > 0
+        ? { page: parsedPage, limit: parsedLimit, total, hasMore: parsedPage * parsedLimit < total }
+        : {}),
       items
     });
   } catch (err) {
@@ -84,7 +107,7 @@ export const getMenuByRestaurant = async (req, res, next) => {
       ];
     }
 
-    const items = await MenuItem.find(filter).sort({ categoryName: 1, name: 1 });
+    const items = await MenuItem.find(filter).select('-__v').sort({ categoryName: 1, name: 1 }).lean();
 
     res.status(200).json({
       success: true,

@@ -40,5 +40,7 @@ categorySchema.pre('save', function (next) {
   next();
 });
 
+categorySchema.index({ isActive: 1, displayOrder: 1, name: 1 });
+
 const Category = mongoose.model('Category', categorySchema);
 export default Category;

@@ -5,7 +5,11 @@ import Category from '../models/Category.js';
 // @access  Public
 export const getCategories = async (req, res, next) => {
   try {
-    const categories = await Category.find({ isActive: true }).sort({ displayOrder: 1, name: 1 });
+    const categories = await Category.find({ isActive: true })
+      .select('-__v')
+      .sort({ displayOrder: 1, name: 1 })
+      .lean();
+    res.setHeader('Cache-Control', 'public, max-age=30');
     res.status(200).json({
       success: true,
       count: categories.length,

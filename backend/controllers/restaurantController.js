@@ -67,7 +67,7 @@ export const toPublicRestaurant = (doc) => {
 // @access  Public
 export const getAllRestaurants = async (req, res, next) => {
   try {
-    const { search, cuisine, isPureVeg, sort, rating, lat, lng, radiusKm, openOnly, includeClosed } = req.query;
+    const { search, cuisine, isPureVeg, sort, rating, lat, lng, radiusKm, openOnly, includeClosed, compact, page, limit } = req.query;
     const query = { isApproved: true, verificationStatus: { $ne: 'rejected' } };
 
     const hasValidUserGeo = isValidCoordinates(lat, lng);
@@ -112,9 +112,17 @@ export const getAllRestaurants = async (req, res, next) => {
       sortOption = { rating: -1 };
     }
 
-    const rawRestaurants = await Restaurant.find(query)
-      .select(PUBLIC_RESTAURANT_SELECT)
-      .sort(sortOption);
+    const useCompact = compact === '1' || compact === 'true';
+    // Strict allowlist — compact=1 returns a smaller subset of PUBLIC_RESTAURANT_FIELDS.
+    // Never expose payouts, withdrawnAmount, balances, commissionRate, KYC, upiId, email, ownerId, or verificationNotes.
+    const publicSelect = useCompact
+      ? 'name cuisineType bannerImage rating totalReviews isOpen isAcceptingOrders isApproved verificationStatus deliveryTimeMinutes distanceKm latitude longitude offerText isPureVeg isFeatured priorityOrder minOrderValue address.city address.street'
+      : PUBLIC_RESTAURANT_SELECT;
+
+    const parsedLimit = limit ? Math.min(100, Math.max(1, Number(limit) || 20)) : 0;
+    const parsedPage = page ? Math.max(1, Number(page) || 1) : 1;
+
+    const rawRestaurants = await Restaurant.find(query).select(publicSelect).sort(sortOption).lean();
 
     let restaurants = rawRestaurants.map((rest) => toPublicRestaurant(rest));
     if (hasValidUserGeo) {
@@ -136,9 +144,18 @@ export const getAllRestaurants = async (req, res, next) => {
         });
     }
 
+    const total = restaurants.length;
+    if (parsedLimit > 0) {
+      const start = (parsedPage - 1) * parsedLimit;
+      restaurants = restaurants.slice(start, start + parsedLimit);
+    }
+
     res.status(200).json({
       success: true,
       count: restaurants.length,
+      ...(parsedLimit > 0
+        ? { page: parsedPage, limit: parsedLimit, total, hasMore: parsedPage * parsedLimit < total }
+        : {}),
       geoFiltered: hasValidUserGeo,
       radiusKm: hasValidUserGeo ? parsedRadius : null,
       distanceType: hasValidUserGeo ? 'geographical' : null,

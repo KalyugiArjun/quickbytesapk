@@ -98,6 +98,7 @@ const menuItemSchema = new mongoose.Schema(
 );
 
 menuItemSchema.index({ restaurantId: 1, isAvailable: 1 });
+menuItemSchema.index({ restaurantId: 1, isAvailable: 1, categoryName: 1 });
 menuItemSchema.index({ showOnHome: 1, isAvailable: 1, homePriority: -1 });
 
 const MenuItem = mongoose.model('MenuItem', menuItemSchema);

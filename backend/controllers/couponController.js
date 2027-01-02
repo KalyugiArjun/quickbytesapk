@@ -74,7 +74,11 @@ export const getCoupons = async (req, res, next) => {
     if (restaurantId) {
       filter.$or = [{ restaurantId: null }, { restaurantId }];
     }
-    const coupons = await Coupon.find(filter).sort({ discountValue: -1 });
+    const coupons = await Coupon.find(filter)
+      .select('-__v')
+      .sort({ discountValue: -1 })
+      .lean();
+    res.setHeader('Cache-Control', 'public, max-age=15');
     res.status(200).json({
       success: true,
       count: coupons.length,

@@ -59,5 +59,7 @@ const couponSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+couponSchema.index({ isActive: 1, restaurantId: 1, discountValue: -1 });
+
 const Coupon = mongoose.model('Coupon', couponSchema);
 export default Coupon;
