@@ -83,6 +83,32 @@ const userSchema = new mongoose.Schema(
       type: Number,
       default: 0,
       select: false
+    },
+    deleteAccountOtpHash: {
+      type: String,
+      select: false
+    },
+    deleteAccountOtpExpire: {
+      type: Date,
+      select: false
+    },
+    deleteAccountOtpAttempts: {
+      type: Number,
+      default: 0,
+      select: false
+    },
+    payoutOtpHash: {
+      type: String,
+      select: false
+    },
+    payoutOtpExpire: {
+      type: Date,
+      select: false
+    },
+    payoutOtpAttempts: {
+      type: Number,
+      default: 0,
+      select: false
     }
   },
   { timestamps: true }

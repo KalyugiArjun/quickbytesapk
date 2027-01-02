@@ -1,5 +1,9 @@
 import User from '../models/User.js';
 import Restaurant from '../models/Restaurant.js';
+import MenuItem from '../models/MenuItem.js';
+import Coupon from '../models/Coupon.js';
+import Review from '../models/Review.js';
+import Notification from '../models/Notification.js';
 import Feedback from '../models/Feedback.js';
 import { sendEmail } from '../utils/emailService.js';
 import { sendWhatsAppMessage } from '../utils/whatsappService.js';
@@ -856,6 +860,170 @@ export const resetPassword = async (req, res, next) => {
     await user.save();
 
     sendTokenResponse(user, 200, res, 'Password reset successful! You are now logged in.');
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Step 1: Send 6-digit OTP to logged-in user's email before permanent account deletion
+// @route   POST /api/auth/delete-account/send-otp
+// @access  Private (Customer or Vendor; Admin blocked)
+export const sendDeleteAccountOtp = async (req, res, next) => {
+  try {
+    const user = await User.findById(req.user._id).select(
+      '+deleteAccountOtpHash +deleteAccountOtpExpire +deleteAccountOtpAttempts'
+    );
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'Account not found.' });
+    }
+    if (user.role === 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'Admin accounts cannot be self-deleted from the app.'
+      });
+    }
+
+    const otp = crypto.randomInt(100000, 999999).toString();
+    user.deleteAccountOtpHash = crypto.createHash('sha256').update(otp).digest('hex');
+    user.deleteAccountOtpExpire = new Date(Date.now() + 5 * 60 * 1000);
+    user.deleteAccountOtpAttempts = 0;
+    await user.save({ validateBeforeSave: false });
+
+    const hasEmailProvider = Boolean(
+      (process.env.BREVO_API_KEY || '').trim() ||
+      (process.env.RESEND_API_KEY || '').trim() ||
+      ((process.env.SMTP_USER || process.env.EMAIL_USER || '').trim() &&
+        (process.env.SMTP_USER || process.env.EMAIL_USER || '').trim() !== 'test' &&
+        (process.env.SMTP_PASS || process.env.EMAIL_PASS || '').trim())
+    );
+    const hasWhatsAppProvider = Boolean(
+      (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim() &&
+      (process.env.WHATSAPP_ACCESS_TOKEN || '').trim()
+    );
+
+    const dispatchEmail = () =>
+      sendEmail({
+        to: user.email,
+        subject: `${otp} is your TheQuickBites Account Deletion OTP`,
+        text: `Hi ${user.name}, your OTP to permanently delete your TheQuickBites account (${user.email}) is ${otp}. Valid for 5 minutes. If you did not request this, ignore this email.`,
+        html: `<div style="font-family:Arial,sans-serif;padding:20px;background:#FAF8F3;color:#1C1C1C;border-radius:12px;">
+          <h2 style="color:#E23744;margin:0 0 8px;">Confirm Account Deletion</h2>
+          <p>Hi ${user.name}, enter this 6-digit OTP to permanently delete your account (<b>${user.email}</b>):</p>
+          <div style="font-size:28px;font-weight:800;letter-spacing:6px;color:#E23744;background:#fff;padding:12px 20px;border-radius:10px;display:inline-block;border:1px solid #EAE6DC;">${otp}</div>
+          <p style="font-size:12px;color:#666;margin-top:14px;">Valid for 5 minutes. After deletion, your email is removed so you can re-register anytime.</p>
+        </div>`
+      });
+
+    if (hasEmailProvider || hasWhatsAppProvider) {
+      Promise.allSettled([dispatchEmail()]);
+      return res.status(200).json({
+        success: true,
+        email: user.email,
+        message: `6-digit deletion OTP sent to ${user.email}.`
+      });
+    }
+
+    if (process.env.NODE_ENV === 'production') {
+      user.deleteAccountOtpHash = undefined;
+      user.deleteAccountOtpExpire = undefined;
+      user.deleteAccountOtpAttempts = 0;
+      await user.save({ validateBeforeSave: false });
+      return res.status(503).json({
+        success: false,
+        message: 'OTP delivery service is temporarily unavailable. Please try again later.'
+      });
+    }
+
+    await Promise.allSettled([dispatchEmail()]);
+    return res.status(200).json({
+      success: true,
+      mocked: true,
+      email: user.email,
+      devOtp: otp,
+      message: 'Deletion OTP generated (dev mode).'
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Step 2: Verify OTP & permanently delete user/vendor account (frees email for re-signup)
+// @route   DELETE /api/auth/delete-account
+// @access  Private (Customer or Vendor; Admin blocked)
+export const deleteMyAccount = async (req, res, next) => {
+  try {
+    const providedOtp = String(req.body?.otp || '').trim();
+    if (!providedOtp) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter the 6-digit OTP sent to your email to confirm account deletion.'
+      });
+    }
+
+    const user = await User.findById(req.user._id).select(
+      '+deleteAccountOtpHash +deleteAccountOtpExpire +deleteAccountOtpAttempts'
+    );
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'Account not found.' });
+    }
+    if (user.role === 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'Admin accounts cannot be self-deleted from the app.'
+      });
+    }
+
+    if (!user.deleteAccountOtpHash || !user.deleteAccountOtpExpire || user.deleteAccountOtpExpire <= Date.now()) {
+      return res.status(401).json({
+        success: false,
+        message: 'Deletion OTP is invalid or expired. Please request a new OTP.'
+      });
+    }
+
+    const MAX_ATTEMPTS = 5;
+    const providedHash = crypto.createHash('sha256').update(providedOtp).digest('hex');
+    const aBuf = Buffer.from(String(user.deleteAccountOtpHash), 'hex');
+    const bBuf = Buffer.from(providedHash, 'hex');
+    const otpOk = aBuf.length === bBuf.length && crypto.timingSafeEqual(aBuf, bBuf);
+
+    if (!otpOk) {
+      const nextAttempts = (user.deleteAccountOtpAttempts || 0) + 1;
+      if (nextAttempts >= MAX_ATTEMPTS) {
+        user.deleteAccountOtpHash = undefined;
+        user.deleteAccountOtpExpire = undefined;
+        user.deleteAccountOtpAttempts = 0;
+        await user.save({ validateBeforeSave: false });
+        return res.status(429).json({
+          success: false,
+          message: 'Too many invalid OTP attempts. Please request a new OTP.'
+        });
+      }
+      user.deleteAccountOtpAttempts = nextAttempts;
+      await user.save({ validateBeforeSave: false });
+      return res.status(401).json({
+        success: false,
+        message: `Invalid OTP. ${MAX_ATTEMPTS - nextAttempts} attempt(s) remaining.`
+      });
+    }
+
+    // Cascade-delete vendor stall, dishes, coupons, reviews, and user notifications.
+    // Historical Orders & immutable LedgerEntries are kept for financial integrity.
+    const ownedRestaurants = await Restaurant.find({ ownerId: user._id }).select('_id').lean();
+    const restIds = ownedRestaurants.map((r) => r._id);
+
+    await Promise.all([
+      restIds.length ? MenuItem.deleteMany({ restaurantId: { $in: restIds } }) : Promise.resolve(),
+      restIds.length ? Coupon.deleteMany({ restaurantId: { $in: restIds } }) : Promise.resolve(),
+      restIds.length ? Review.deleteMany({ restaurantId: { $in: restIds } }) : Promise.resolve(),
+      restIds.length ? Restaurant.deleteMany({ _id: { $in: restIds } }) : Promise.resolve(),
+      Notification.deleteMany({ userId: user._id }),
+      User.findByIdAndDelete(user._id)
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Your account and email have been permanently removed. You can re-register anytime with the same email.'
+    });
   } catch (err) {
     next(err);
   }

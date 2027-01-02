@@ -18,6 +18,7 @@ import {
   verifyDeliveryOtpAndComplete
 } from '../controllers/orderController.js';
 import {
+  sendVendorPayoutOtp,
   requestVendorPayout,
   getAllRestaurantsAdmin
 } from '../controllers/restaurantController.js';
@@ -432,9 +433,20 @@ describe('Phase 1: Atomic one-time wallet refund on reject & cancel', () => {
       orderStatus: 'delivered'
     });
 
-    const payoutRes = await callController(requestVendorPayout, {
+    // Payout now requires 6-digit OTP verification
+    const noOtpRes = await callController(requestVendorPayout, {
       user: fx.vendor1,
       body: { amount: 200, upiId: 'chaat-payout@okaxis' }
+    });
+    assert.equal(noOtpRes.statusCode, 400);
+
+    const otpRes = await callController(sendVendorPayoutOtp, { user: fx.vendor1, body: {} });
+    assert.equal(otpRes.statusCode, 200);
+    assert.ok(otpRes.body.devOtp);
+
+    const payoutRes = await callController(requestVendorPayout, {
+      user: fx.vendor1,
+      body: { amount: 200, upiId: 'chaat-payout@okaxis', otp: otpRes.body.devOtp }
     });
     assert.equal(payoutRes.statusCode, 200);
     assert.equal(payoutRes.body.payout.accountLabel, 'chaat-payout@okaxis');

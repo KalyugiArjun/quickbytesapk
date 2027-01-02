@@ -14,7 +14,9 @@ import {
   topupWallet,
   submitFeedback,
   forgotPassword,
-  resetPassword
+  resetPassword,
+  sendDeleteAccountOtp,
+  deleteMyAccount
 } from '../controllers/authController.js';
 import { protect, authorize } from '../middleware/auth.js';
 import { authRateLimiter } from '../middleware/security.js';
@@ -37,5 +39,7 @@ router.patch('/address/:addressId/default', protect, setDefaultAddress);
 router.delete('/address/:addressId', protect, deleteAddress);
 router.post('/wallet/topup', protect, authorize('admin'), topupWallet);
 router.post('/feedback', protect, submitFeedback);
+router.post('/delete-account/send-otp', protect, authRateLimiter, sendDeleteAccountOtp);
+router.delete('/delete-account', protect, authRateLimiter, deleteMyAccount);
 
 export default router;

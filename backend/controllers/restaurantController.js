@@ -6,6 +6,9 @@ import Review from '../models/Review.js';
 import User from '../models/User.js';
 import Notification from '../models/Notification.js';
 import LedgerEntry from '../models/LedgerEntry.js';
+import crypto from 'crypto';
+import { sendEmail } from '../utils/emailService.js';
+import { sendWhatsAppMessage } from '../utils/whatsappService.js';
 import {
   computeVendorFinancialSummary,
   resolveCommissionRate
@@ -247,7 +250,8 @@ export const updateRestaurant = async (req, res, next) => {
       'email', 'bannerImage', 'logo', 'isOpen', 'isAcceptingOrders', 'deliveryFee', 'minOrderValue',
       'deliveryTimeMinutes', 'distanceKm', 'latitude', 'longitude', 'offerText',
       'isPureVeg', 'isFeatured', 'openingHours', 'announcement',
-      'supportsSelfPickup', 'hygieneVerified', 'upiId'
+      'supportsSelfPickup', 'hygieneVerified', 'upiId',
+      'bankAccountHolder', 'bankAccountNumber', 'bankIfsc', 'bankName'
     ];
 
     if (req.body.bannerImage !== undefined) {
@@ -282,6 +286,27 @@ export const updateRestaurant = async (req, res, next) => {
           restaurant[key] = Math.max(1, Number(req.body[key]) || 10);
         } else if (key === 'distanceKm') {
           restaurant[key] = Math.max(0.05, Number(req.body[key]) || 0.5);
+        } else if (key === 'bankAccountNumber') {
+          const digits = String(req.body[key] || '').replace(/\D/g, '');
+          if (digits) {
+            if (digits.length < 6 || digits.length > 20) {
+              return res.status(400).json({
+                success: false,
+                message: 'Please enter a valid bank account number (6–20 digits).'
+              });
+            }
+            restaurant.bankAccountNumber = digits;
+            restaurant.bankAccountLast4 = digits.slice(-4);
+          }
+        } else if (key === 'bankIfsc') {
+          const ifsc = String(req.body[key] || '').trim().toUpperCase();
+          if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
+            return res.status(400).json({
+              success: false,
+              message: 'Please enter a valid 11-character IFSC code (e.g. HDFC0001234).'
+            });
+          }
+          restaurant.bankIfsc = ifsc;
         } else {
           restaurant[key] = req.body[key];
         }
@@ -310,12 +335,96 @@ export const updateRestaurant = async (req, res, next) => {
   }
 };
 
-// @desc    Vendor: Request payout of earned balance
+// @desc    Vendor: Send 6-digit OTP to registered email (future SMS-ready) before withdrawal
+// @route   POST /api/restaurants/vendor/payout/send-otp
+// @access  Private (Vendor only)
+export const sendVendorPayoutOtp = async (req, res, next) => {
+  try {
+    const user = await User.findById(req.user._id).select('+payoutOtpHash +payoutOtpExpire +payoutOtpAttempts');
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'Vendor account not found' });
+    }
+
+    const otp = crypto.randomInt(100000, 999999).toString();
+    user.payoutOtpHash = crypto.createHash('sha256').update(otp).digest('hex');
+    user.payoutOtpExpire = new Date(Date.now() + 5 * 60 * 1000);
+    user.payoutOtpAttempts = 0;
+    await user.save({ validateBeforeSave: false });
+
+    const hasEmailProvider = Boolean(
+      (process.env.BREVO_API_KEY || '').trim() ||
+      (process.env.RESEND_API_KEY || '').trim() ||
+      ((process.env.SMTP_USER || process.env.EMAIL_USER || '').trim() &&
+        (process.env.SMTP_USER || process.env.EMAIL_USER || '').trim() !== 'test' &&
+        (process.env.SMTP_PASS || process.env.EMAIL_PASS || '').trim())
+    );
+    const hasWhatsAppProvider = Boolean(
+      (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim() &&
+      (process.env.WHATSAPP_ACCESS_TOKEN || '').trim()
+    );
+
+    const dispatchEmail = () =>
+      sendEmail({
+        to: user.email,
+        subject: `${otp} is your TheQuickBites Payout Verification OTP`,
+        text: `Hi ${user.name}, your OTP to verify your withdrawal request is ${otp}. Valid for 5 minutes. Do not share it with anyone.`,
+        html: `<div style="font-family:Arial,sans-serif;padding:20px;background:#FAF8F3;color:#1C1C1C;border-radius:12px;">
+          <h2 style="color:#123524;margin:0 0 8px;">Payout Withdrawal Verification</h2>
+          <p>Hi ${user.name}, enter this 6-digit OTP to submit your withdrawal request:</p>
+          <div style="font-size:28px;font-weight:800;letter-spacing:6px;color:#FF8A00;background:#fff;padding:12px 20px;border-radius:10px;display:inline-block;border:1px solid #EAE6DC;">${otp}</div>
+          <p style="font-size:12px;color:#666;margin-top:14px;">Valid for 5 minutes. Never share this OTP with anyone.</p>
+        </div>`
+      });
+
+    const dispatchSmsOrWa = () =>
+      user.phone
+        ? sendWhatsAppMessage({
+            to: user.phone,
+            message: `*TheQuickBites Payout OTP*\nYour 6-digit withdrawal verification OTP is: *${otp}*\nValid for 5 minutes.`
+          })
+        : Promise.resolve({ success: false, skipped: true });
+
+    if (hasEmailProvider || hasWhatsAppProvider) {
+      Promise.allSettled([dispatchEmail(), dispatchSmsOrWa()]);
+      return res.status(200).json({
+        success: true,
+        channel: 'email',
+        email: user.email,
+        message: `6-digit verification OTP sent to ${user.email}.`
+      });
+    }
+
+    if (process.env.NODE_ENV === 'production') {
+      user.payoutOtpHash = undefined;
+      user.payoutOtpExpire = undefined;
+      user.payoutOtpAttempts = 0;
+      await user.save({ validateBeforeSave: false });
+      return res.status(503).json({
+        success: false,
+        message: 'OTP delivery service is temporarily unavailable. Please try again later.'
+      });
+    }
+
+    await Promise.allSettled([dispatchEmail(), dispatchSmsOrWa()]);
+    return res.status(200).json({
+      success: true,
+      mocked: true,
+      channel: 'email',
+      email: user.email,
+      devOtp: otp,
+      message: `Verification OTP generated (dev mode).`
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Vendor: Request payout of platform-collected balance (OTP verified)
 // @route   POST /api/restaurants/vendor/payout
 // @access  Private (Vendor only)
 export const requestVendorPayout = async (req, res, next) => {
   try {
-    const restaurant = await Restaurant.findOne({ ownerId: req.user._id });
+    const restaurant = await Restaurant.findOne({ ownerId: req.user._id }).select('+bankAccountLast4');
     if (!restaurant) {
       return res.status(404).json({ success: false, message: 'Stall profile not found' });
     }
@@ -334,16 +443,74 @@ export const requestVendorPayout = async (req, res, next) => {
     if (requestedAmount > availableBalance) {
       return res.status(400).json({
         success: false,
-        message: `Requested amount exceeds available balance (₹${availableBalance.toFixed(2)})`
+        message: `Requested amount exceeds available platform-collected balance (₹${availableBalance.toFixed(2)}). COD / direct UPI earnings are already received directly by you.`
       });
     }
 
+    // Verify 6-digit payout OTP (timing-safe, max 5 attempts)
+    const providedOtp = String(req.body?.otp || '').trim();
+    if (!providedOtp) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please verify your identity with the 6-digit OTP sent to your email before withdrawing.'
+      });
+    }
+    const vendorUser = await User.findById(req.user._id).select('+payoutOtpHash +payoutOtpExpire +payoutOtpAttempts');
+    if (!vendorUser || !vendorUser.payoutOtpHash || !vendorUser.payoutOtpExpire || vendorUser.payoutOtpExpire <= Date.now()) {
+      return res.status(401).json({
+        success: false,
+        message: 'Payout OTP is invalid or expired. Please request a new OTP.'
+      });
+    }
+    const MAX_PAYOUT_OTP_ATTEMPTS = 5;
+    const providedHash = crypto.createHash('sha256').update(providedOtp).digest('hex');
+    const aBuf = Buffer.from(String(vendorUser.payoutOtpHash), 'hex');
+    const bBuf = Buffer.from(providedHash, 'hex');
+    const otpOk = aBuf.length === bBuf.length && crypto.timingSafeEqual(aBuf, bBuf);
+    if (!otpOk) {
+      const nextAttempts = (vendorUser.payoutOtpAttempts || 0) + 1;
+      if (nextAttempts >= MAX_PAYOUT_OTP_ATTEMPTS) {
+        vendorUser.payoutOtpHash = undefined;
+        vendorUser.payoutOtpExpire = undefined;
+        vendorUser.payoutOtpAttempts = 0;
+        await vendorUser.save({ validateBeforeSave: false });
+        return res.status(429).json({
+          success: false,
+          message: 'Too many invalid OTP attempts. Please request a new OTP.'
+        });
+      }
+      vendorUser.payoutOtpAttempts = nextAttempts;
+      await vendorUser.save({ validateBeforeSave: false });
+      return res.status(401).json({
+        success: false,
+        message: `Invalid OTP. ${MAX_PAYOUT_OTP_ATTEMPTS - nextAttempts} attempt(s) remaining.`
+      });
+    }
+
+    const useBank = String(req.body?.method || '').toLowerCase() === 'bank';
+    const bankLabel = restaurant.bankAccountLast4
+      ? `${restaurant.bankName || 'Bank'} ••••${restaurant.bankAccountLast4}${restaurant.bankIfsc ? ` (${restaurant.bankIfsc})` : ''}`
+      : '';
     const rawLabel =
+      (useBank && bankLabel) ||
       (typeof req.body?.accountLabel === 'string' && req.body.accountLabel.trim()) ||
       (typeof req.body?.upiId === 'string' && req.body.upiId.trim()) ||
       restaurant.upiId ||
+      bankLabel ||
       '';
-    const accountLabel = rawLabel || 'Linked UPI / Bank Account';
+    if (!rawLabel) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please add your UPI ID or Bank Account details before requesting a withdrawal.'
+      });
+    }
+    const accountLabel = rawLabel;
+
+    // Clear OTP once verified
+    vendorUser.payoutOtpHash = undefined;
+    vendorUser.payoutOtpExpire = undefined;
+    vendorUser.payoutOtpAttempts = 0;
+    await vendorUser.save({ validateBeforeSave: false });
 
     const rawPayoutKey = req.body?.idempotencyKey || req.headers?.['idempotency-key'];
     const cleanPayoutKey =

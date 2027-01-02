@@ -171,6 +171,23 @@ const restaurantSchema = new mongoose.Schema(
       type: String,
       default: ''
     },
+    bankAccountHolder: {
+      type: String,
+      default: ''
+    },
+    bankAccountNumber: {
+      type: String,
+      default: '',
+      select: false
+    },
+    bankIfsc: {
+      type: String,
+      default: ''
+    },
+    bankName: {
+      type: String,
+      default: ''
+    },
     withdrawnAmount: {
       type: Number,
       default: 0
