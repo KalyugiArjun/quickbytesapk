@@ -5,22 +5,59 @@ import User from '../models/User.js';
 import Notification from '../models/Notification.js';
 import Coupon from '../models/Coupon.js';
 import LedgerEntry from '../models/LedgerEntry.js';
+import OrderStatusHistory from '../models/OrderStatusHistory.js';
 import { sendEmail } from '../utils/emailService.js';
 import { sendWhatsAppMessage } from '../utils/whatsappService.js';
+import {
+  generateDeliveryOtp,
+  verifyDeliveryOtpHash,
+  decryptOtpForCustomer,
+  DELIVERY_OTP_MAX_ATTEMPTS,
+  checkRateLimit
+} from '../utils/deliveryOtp.js';
 import jwt from 'jsonwebtoken';
 import { registerSseClient, pushOrderEventToUser } from '../utils/realtimeHub.js';
 import { runInTransaction } from '../utils/dbTransaction.js';
 
 // Allowed order status state machine transitions
 export const ALLOWED_STATUS_TRANSITIONS = {
-  placed: ['confirmed', 'cancelled'],
+  placed: ['confirmed', 'rejected', 'cancelled'],
   confirmed: ['preparing', 'cancelled'],
+  rejected: [],
   preparing: ['ready', 'out_for_delivery', 'cancelled'],
   ready: ['out_for_delivery', 'delivered'],
   out_for_delivery: ['delivered'],
   delivered: [],
   cancelled: []
 };
+
+async function recordAudit(orderId, previousStatus, newStatus, user, comment = '') {
+  try {
+    await OrderStatusHistory.create({
+      orderId,
+      previousStatus,
+      newStatus,
+      updatedBy: user._id || user.id,
+      updatedByRole: user.role || 'system',
+      comment
+    });
+  } catch (err) {
+    console.error('OrderStatusHistory error:', err.message);
+  }
+}
+
+async function ensureDeliveryOtp(order) {
+  if (order.deliveryOtpHash && order.deliveryOtpExpiry && new Date(order.deliveryOtpExpiry) > new Date()) {
+    return null;
+  }
+  const generated = generateDeliveryOtp();
+  order.deliveryOtpHash = generated.hash;
+  order.deliveryOtpEnc = generated.encrypted;
+  order.deliveryOtpExpiry = generated.expiry;
+  order.deliveryOtpAttempts = 0;
+  order.deliveryOtpVerified = false;
+  return generated.code;
+}
 
 // Generate unique order number (e.g., QB-49281)
 const generateOrderNumber = () => {
@@ -260,6 +297,26 @@ export const createOrder = async (req, res, next) => {
           );
         }
 
+        const safeDeliveryAddress = {
+          street: String(deliveryAddress?.street || '').trim(),
+          city: String(deliveryAddress?.city || '').trim(),
+          ...(deliveryAddress?.state ? { state: String(deliveryAddress.state).trim() } : {}),
+          zipCode: String(deliveryAddress?.zipCode || '').trim(),
+          phone: String(deliveryAddress?.phone || '').trim(),
+          latitude:
+            deliveryAddress?.latitude != null &&
+            Number.isFinite(Number(deliveryAddress.latitude)) &&
+            Math.abs(Number(deliveryAddress.latitude)) <= 90
+              ? Number(deliveryAddress.latitude)
+              : null,
+          longitude:
+            deliveryAddress?.longitude != null &&
+            Number.isFinite(Number(deliveryAddress.longitude)) &&
+            Math.abs(Number(deliveryAddress.longitude)) <= 180
+              ? Number(deliveryAddress.longitude)
+              : null
+        };
+
         const [createdOrder] = await Order.create(
           [
             {
@@ -274,7 +331,7 @@ export const createOrder = async (req, res, next) => {
               discount: serverDiscount,
               totalAmount: serverTotalAmount,
               appliedCoupon: verifiedCoupon || undefined,
-              deliveryAddress,
+              deliveryAddress: safeDeliveryAddress,
               paymentMethod: safePaymentMethod,
               paymentStatus,
               orderStatus: 'placed',
@@ -445,7 +502,8 @@ export const getCustomerOrders = async (req, res, next) => {
 export const getOrderById = async (req, res, next) => {
   try {
     const order = await Order.findById(req.params.id)
-      .populate('restaurantId', 'name logo bannerImage phone address rating')
+      .select('+deliveryOtpEnc')
+      .populate('restaurantId', 'name logo bannerImage phone address rating latitude longitude')
       .populate('customerId', 'name email phone');
 
     if (!order) {
@@ -454,10 +512,9 @@ export const getOrderById = async (req, res, next) => {
 
     // Role & ownership security check:
     // Customer can only view their own order, Vendor can only view orders for their own restaurant, Admin can view all
-    if (
-      req.user.role === 'customer' &&
-      order.customerId._id.toString() !== req.user.id
-    ) {
+    const isCustomerOwner =
+      req.user.role === 'customer' && order.customerId._id.toString() === req.user.id;
+    if (req.user.role === 'customer' && !isCustomerOwner) {
       return res.status(403).json({ success: false, message: 'Not authorized to view this order' });
     }
 
@@ -471,9 +528,18 @@ export const getOrderById = async (req, res, next) => {
       }
     }
 
+    const orderJson = order.toObject();
+    delete orderJson.deliveryOtpHash;
+    delete orderJson.deliveryOtpEnc;
+    // Decrypt & expose delivery OTP ONLY to the owning customer
+    if (isCustomerOwner && order.deliveryOtpEnc && !order.deliveryOtpVerified) {
+      const plainOtp = decryptOtpForCustomer(order.deliveryOtpEnc);
+      if (plainOtp) orderJson.deliveryOtp = plainOtp;
+    }
+
     res.status(200).json({
       success: true,
-      order
+      order: orderJson
     });
   } catch (err) {
     next(err);
@@ -513,13 +579,46 @@ export const updateOrderStatus = async (req, res, next) => {
       });
     }
 
+    // Enforce secure Delivery OTP verification before vendors can mark a delivery order as delivered
+    if (
+      status === 'delivered' &&
+      req.user.role === 'vendor' &&
+      order.deliveryType !== 'pickup' &&
+      !order.deliveryOtpVerified
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Delivery OTP verification is required to complete this delivery.'
+      });
+    }
+
+    const previousStatus = order.orderStatus;
     order.orderStatus = status;
+
+    // Generate secure 4-digit delivery OTP automatically when ready or out for delivery
+    if ((status === 'ready' || status === 'out_for_delivery') && order.deliveryType !== 'pickup') {
+      await ensureDeliveryOtp(order);
+    }
+
+    // Clear active live GPS coordinates when order terminates
+    if (status === 'delivered' || status === 'cancelled' || status === 'rejected') {
+      order.vendorLiveLocation = {
+        latitude: null,
+        longitude: null,
+        heading: null,
+        speed: null,
+        accuracy: null,
+        recordedAt: null,
+        updatedAt: null
+      };
+    }
+
     // Only mark COD orders as paid upon delivery; online/UPI orders remain pending until payment gateway verification
     if (status === 'delivered' && order.paymentMethod === 'COD') {
       order.paymentStatus = 'paid';
     }
     // Refund customer wallet immediately if Vendor/Admin cancels/rejects a WALLET-paid order
-    if (status === 'cancelled' && order.paymentMethod === 'WALLET' && order.paymentStatus === 'paid') {
+    if ((status === 'cancelled' || status === 'rejected') && order.paymentMethod === 'WALLET' && order.paymentStatus === 'paid') {
       await User.findByIdAndUpdate(order.customerId, {
         $inc: { walletBalance: order.totalAmount },
         $push: {
@@ -539,7 +638,7 @@ export const updateOrderStatus = async (req, res, next) => {
       });
       order.paymentStatus = 'refunded';
     }
-    if (status === 'cancelled') {
+    if (status === 'cancelled' || status === 'rejected') {
       order.cancellationReason =
         (typeof cancellationReason === 'string' && cancellationReason.trim()) ||
         (typeof comment === 'string' && comment.trim()) ||
@@ -556,6 +655,13 @@ export const updateOrderStatus = async (req, res, next) => {
     });
 
     await order.save();
+    await recordAudit(
+      order._id,
+      previousStatus,
+      status,
+      req.user,
+      comment || order.cancellationReason || `Status updated to ${status}`
+    );
 
     // Record immutable financial ledger entry when an order is delivered
     if (status === 'delivered') {
@@ -763,6 +869,15 @@ export const cancelOrder = async (req, res, next) => {
     }
 
     order.orderStatus = 'cancelled';
+    order.vendorLiveLocation = {
+      latitude: null,
+      longitude: null,
+      heading: null,
+      speed: null,
+      accuracy: null,
+      recordedAt: null,
+      updatedAt: null
+    };
     order.cancellationReason = reason || 'Cancelled by customer';
     order.statusHistory.push({
       status: 'cancelled',
@@ -887,5 +1002,302 @@ export const streamOrderEvents = async (req, res) => {
     registerSseClient(user._id, res);
   } catch {
     res.status(401).json({ success: false, message: 'Stream token expired or invalid' });
+  }
+};
+
+// @desc    Vendor explicitly accepts a placed order (placed -> confirmed)
+// @route   POST /api/orders/:id/accept
+// @access  Private (Vendor)
+export const acceptOrder = async (req, res, next) => {
+  req.body = { ...(req.body || {}), status: 'confirmed', comment: req.body?.comment || 'Vendor accepted your order' };
+  return updateOrderStatus(req, res, next);
+};
+
+// @desc    Vendor explicitly rejects a placed order (placed -> rejected, with refund if WALLET)
+// @route   POST /api/orders/:id/reject
+// @access  Private (Vendor)
+export const rejectOrder = async (req, res, next) => {
+  const reason = (req.body?.reason || req.body?.cancellationReason || 'Rejected by vendor').toString().trim();
+  req.body = { ...(req.body || {}), status: 'rejected', cancellationReason: reason, comment: reason };
+  return updateOrderStatus(req, res, next);
+};
+
+// @desc    Update active vendor live GPS location while delivering an order
+// @route   PATCH /api/orders/:id/location
+// @access  Private (Vendor)
+export const updateVendorDeliveryLocation = async (req, res, next) => {
+  try {
+    const rateKey = `loc:${req.user.id}:${req.params.id}`;
+    if (!checkRateLimit(rateKey, 30, 60 * 1000)) {
+      return res.status(429).json({ success: false, message: 'Too many location updates. Slow down slightly.' });
+    }
+
+    const lat = Number(req.body?.latitude);
+    const lng = Number(req.body?.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return res.status(400).json({ success: false, message: 'Valid latitude and longitude are required.' });
+    }
+    if (lat === 0 && lng === 0) {
+      return res.status(400).json({ success: false, message: 'Invalid (0, 0) GPS coordinate rejected.' });
+    }
+
+    const accuracyRaw = req.body?.accuracy !== undefined && req.body?.accuracy !== null ? Number(req.body.accuracy) : null;
+    if (accuracyRaw !== null && (!Number.isFinite(accuracyRaw) || accuracyRaw < 0 || accuracyRaw > 500)) {
+      return res.status(400).json({ success: false, message: 'GPS accuracy reading is too low or invalid (>500m).' });
+    }
+
+    // Parse optional client recordedAt timestamp to reject outdated / future coordinates
+    let recordedAt = new Date();
+    if (req.body?.recordedAt) {
+      const parsed = new Date(req.body.recordedAt);
+      if (Number.isNaN(parsed.getTime())) {
+        return res.status(400).json({ success: false, message: 'Invalid recordedAt timestamp.' });
+      }
+      const nowMs = Date.now();
+      if (parsed.getTime() > nowMs + 60 * 1000) {
+        return res.status(400).json({ success: false, message: 'Future GPS timestamp rejected.' });
+      }
+      if (nowMs - parsed.getTime() > 2 * 60 * 1000) {
+        return res.status(400).json({ success: false, message: 'Outdated GPS coordinate (>2 min old) rejected.' });
+      }
+      recordedAt = parsed;
+    }
+
+    const vendorRestaurant = await Restaurant.findOne({ ownerId: req.user._id }).select('_id');
+    const order = await Order.findById(req.params.id);
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+    if (!vendorRestaurant || order.restaurantId.toString() !== vendorRestaurant._id.toString()) {
+      return res.status(403).json({ success: false, message: 'Not authorized to update location for this order' });
+    }
+    if (order.orderStatus !== 'out_for_delivery') {
+      return res.status(400).json({
+        success: false,
+        message: 'Live GPS tracking is only active when order status is Out for Delivery.'
+      });
+    }
+
+    // Reject out-of-order coordinates older than the latest stored point
+    const prevRecorded = order.vendorLiveLocation?.recordedAt || order.vendorLiveLocation?.updatedAt;
+    if (prevRecorded && req.body?.recordedAt && recordedAt.getTime() < new Date(prevRecorded).getTime()) {
+      return res.status(200).json({
+        success: true,
+        ignored: true,
+        reason: 'stale_coordinate',
+        vendorLiveLocation: order.vendorLiveLocation
+      });
+    }
+
+    const headingRaw = req.body?.heading !== undefined && req.body?.heading !== null ? Number(req.body.heading) : null;
+    const speedRaw = req.body?.speed !== undefined && req.body?.speed !== null ? Number(req.body.speed) : null;
+    const liveLocation = {
+      latitude: Number(lat.toFixed(6)),
+      longitude: Number(lng.toFixed(6)),
+      heading: headingRaw !== null && Number.isFinite(headingRaw) && headingRaw >= 0 && headingRaw <= 360 ? headingRaw : null,
+      speed: speedRaw !== null && Number.isFinite(speedRaw) && speedRaw >= 0 ? Number(speedRaw.toFixed(2)) : null,
+      accuracy: accuracyRaw !== null ? Number(accuracyRaw.toFixed(1)) : null,
+      recordedAt,
+      updatedAt: new Date()
+    };
+    order.vendorLiveLocation = liveLocation;
+    await order.save();
+
+    pushOrderEventToUser(order.customerId, 'order:location', {
+      orderId: order._id,
+      orderNumber: order.orderNumber,
+      vendorLiveLocation: liveLocation
+    });
+
+    return res.status(200).json({ success: true, vendorLiveLocation: liveLocation });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Get live vendor GPS delivery location for an order
+// @route   GET /api/orders/:id/location
+// @access  Private (Customer owner, Vendor owner, Admin)
+export const getOrderDeliveryLocation = async (req, res, next) => {
+  try {
+    const order = await Order.findById(req.params.id)
+      .select('customerId restaurantId orderNumber orderStatus vendorLiveLocation deliveryAddress estimatedDeliveryTime')
+      .populate('restaurantId', 'name latitude longitude address');
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+
+    if (req.user.role === 'customer' && order.customerId.toString() !== req.user.id) {
+      return res.status(403).json({ success: false, message: 'Not authorized' });
+    }
+    if (req.user.role === 'vendor') {
+      const rest = await Restaurant.findOne({ ownerId: req.user._id }).select('_id');
+      const ordRestId = order.restaurantId?._id ? order.restaurantId._id.toString() : order.restaurantId?.toString();
+      if (!rest || ordRestId !== rest._id.toString()) {
+        return res.status(403).json({ success: false, message: 'Not authorized' });
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      orderId: order._id,
+      orderNumber: order.orderNumber,
+      orderStatus: order.orderStatus,
+      vendorLiveLocation: order.vendorLiveLocation || null,
+      destinationLocation:
+        order.deliveryAddress?.latitude != null && order.deliveryAddress?.longitude != null
+          ? {
+              latitude: order.deliveryAddress.latitude,
+              longitude: order.deliveryAddress.longitude
+            }
+          : null,
+      restaurantLocation:
+        order.restaurantId?.latitude != null && order.restaurantId?.longitude != null
+          ? {
+              latitude: order.restaurantId.latitude,
+              longitude: order.restaurantId.longitude,
+              name: order.restaurantId.name
+            }
+          : null,
+      estimatedDeliveryTime: order.estimatedDeliveryTime || null
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Verify 4-digit Delivery OTP & atomically mark order DELIVERED
+// @route   POST /api/orders/:id/verify-delivery-otp
+// @access  Private (Vendor)
+export const verifyDeliveryOtpAndComplete = async (req, res, next) => {
+  try {
+    const rateKey = `otp:${req.user.id}:${req.params.id}`;
+    if (!checkRateLimit(rateKey, 10, 5 * 60 * 1000)) {
+      return res.status(429).json({ success: false, message: 'Too many OTP attempts. Please wait 5 minutes.' });
+    }
+
+    const inputOtp = String(req.body?.otp || '').trim();
+    if (!/^\d{4}$/.test(inputOtp)) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid 4-digit delivery OTP.' });
+    }
+
+    const vendorRestaurant = await Restaurant.findOne({ ownerId: req.user._id }).select('_id name commissionRate');
+    const order = await Order.findById(req.params.id).select('+deliveryOtpHash');
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+    if (!vendorRestaurant || order.restaurantId.toString() !== vendorRestaurant._id.toString()) {
+      return res.status(403).json({ success: false, message: 'Not authorized to verify this order' });
+    }
+    if (order.orderStatus === 'delivered' || order.deliveryOtpVerified) {
+      return res.status(400).json({ success: false, message: 'Order is already delivered.' });
+    }
+    if (order.orderStatus !== 'out_for_delivery' && order.orderStatus !== 'ready') {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot complete delivery from status '${order.orderStatus}'. Start delivery first.`
+      });
+    }
+    if (!order.deliveryOtpHash || !order.deliveryOtpExpiry) {
+      return res.status(400).json({ success: false, message: 'Delivery OTP has not been generated yet.' });
+    }
+    if (new Date() > new Date(order.deliveryOtpExpiry)) {
+      return res.status(400).json({ success: false, message: 'Delivery OTP has expired. Contact support.' });
+    }
+    if ((order.deliveryOtpAttempts || 0) >= DELIVERY_OTP_MAX_ATTEMPTS) {
+      return res.status(429).json({
+        success: false,
+        message: 'Maximum OTP attempts exceeded. Order locked — contact admin support.'
+      });
+    }
+
+    const valid = verifyDeliveryOtpHash(inputOtp, order.deliveryOtpHash);
+    if (!valid) {
+      order.deliveryOtpAttempts = (order.deliveryOtpAttempts || 0) + 1;
+      await order.save();
+      const remaining = Math.max(0, DELIVERY_OTP_MAX_ATTEMPTS - order.deliveryOtpAttempts);
+      return res.status(400).json({
+        success: false,
+        message: remaining > 0
+          ? `Incorrect OTP. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
+          : 'Maximum OTP attempts exceeded. Contact admin support.'
+      });
+    }
+
+    const previousStatus = order.orderStatus;
+    order.deliveryOtpVerified = true;
+    order.deliveryOtpVerifiedAt = new Date();
+    order.orderStatus = 'delivered';
+    order.vendorLiveLocation = {
+      latitude: null,
+      longitude: null,
+      heading: null,
+      speed: null,
+      accuracy: null,
+      recordedAt: null,
+      updatedAt: null
+    };
+    if (order.paymentMethod === 'COD') {
+      order.paymentStatus = 'paid';
+    }
+    order.statusHistory.push({
+      status: 'delivered',
+      timestamp: new Date(),
+      comment: 'Delivered & verified via 4-digit customer OTP'
+    });
+    await order.save();
+    await recordAudit(order._id, previousStatus, 'delivered', req.user, 'Verified via delivery OTP');
+
+    // Create immutable financial ledger entry (idempotent via unique partial index)
+    try {
+      const grossFoodAmount = Number(order.subtotal || order.totalAmount || 0);
+      const packagingCharges = Number(order.packagingCharges || 0);
+      const restaurantDiscount = Number(order.restaurantDiscount || 0);
+      const platformDiscount = Number(order.platformDiscount || 0);
+      const commissionRate = Number(vendorRestaurant.commissionRate ?? 10);
+      const taxableBase = Math.max(0, grossFoodAmount - restaurantDiscount);
+      const platformCommission = Number(((taxableBase * commissionRate) / 100).toFixed(2));
+      const netAmount = Number((grossFoodAmount + packagingCharges - restaurantDiscount - platformCommission).toFixed(2));
+      await LedgerEntry.create({
+        restaurantId: order.restaurantId,
+        orderId: order._id,
+        orderNumber: order.orderNumber,
+        type: 'order_credit',
+        grossFoodAmount,
+        packagingCharges,
+        restaurantDiscount,
+        platformDiscount,
+        commissionRate,
+        platformCommission,
+        commissionTax: 0,
+        refundDeduction: 0,
+        netAmount,
+        note: `Order #${order.orderNumber} delivered (OTP verified)`
+      });
+    } catch (ledgerErr) {
+      if (ledgerErr?.code !== 11000) console.error('Ledger creation error:', ledgerErr.message);
+    }
+
+    await Notification.create({
+      userId: order.customerId,
+      title: `Order Delivered! #${order.orderNumber}`,
+      message: `Your order from ${vendorRestaurant.name} has been verified and delivered. Enjoy your meal!`,
+      type: 'order',
+      link: `/orders/${order._id}`
+    });
+
+    const populated = await Order.findById(order._id)
+      .populate('customerId', 'name email phone')
+      .populate('restaurantId', 'name logo phone address ownerId');
+    pushOrderEventToUser(order.customerId, 'order:updated', { order: populated || order, status: 'delivered' });
+    pushOrderEventToUser(req.user._id, 'order:updated', { order: populated || order, status: 'delivered' });
+
+    return res.status(200).json({
+      success: true,
+      message: 'OTP verified! Order marked as DELIVERED.',
+      order
+    });
+  } catch (err) {
+    next(err);
   }
 };

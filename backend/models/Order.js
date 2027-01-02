@@ -93,7 +93,9 @@ const orderSchema = new mongoose.Schema(
       city: { type: String, required: true },
       state: { type: String, default: 'Maharashtra' },
       zipCode: { type: String, required: true },
-      phone: { type: String, required: true }
+      phone: { type: String, required: true },
+      latitude: { type: Number, default: null },
+      longitude: { type: Number, default: null }
     },
     paymentMethod: {
       type: String,
@@ -107,7 +109,7 @@ const orderSchema = new mongoose.Schema(
     },
     orderStatus: {
       type: String,
-      enum: ['placed', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'delivered', 'cancelled'],
+      enum: ['placed', 'confirmed', 'rejected', 'preparing', 'ready', 'out_for_delivery', 'delivered', 'cancelled'],
       default: 'placed'
     },
     idempotencyKey: {
@@ -134,6 +136,43 @@ const orderSchema = new mongoose.Schema(
       phone: { type: String, default: '' },
       vehicleNumber: { type: String, default: '' }
     },
+    // Secure 4-digit delivery verification OTP (hashed for verification, AES-256-GCM encrypted only for customer display)
+    deliveryOtpHash: {
+      type: String,
+      select: false,
+      default: undefined
+    },
+    deliveryOtpEnc: {
+      type: String,
+      select: false,
+      default: undefined
+    },
+    deliveryOtpExpiry: {
+      type: Date,
+      default: undefined
+    },
+    deliveryOtpAttempts: {
+      type: Number,
+      default: 0
+    },
+    deliveryOtpVerified: {
+      type: Boolean,
+      default: false
+    },
+    deliveryOtpVerifiedAt: {
+      type: Date,
+      default: undefined
+    },
+    // Active vendor live GPS coordinates (only populated during out_for_delivery, cleared on delivered/cancelled)
+    vendorLiveLocation: {
+      latitude: { type: Number, default: null },
+      longitude: { type: Number, default: null },
+      heading: { type: Number, default: null },
+      speed: { type: Number, default: null },
+      accuracy: { type: Number, default: null },
+      recordedAt: { type: Date, default: null },
+      updatedAt: { type: Date, default: null }
+    },
     estimatedDeliveryTime: {
       type: Date
     }
@@ -143,6 +182,7 @@ const orderSchema = new mongoose.Schema(
 
 orderSchema.index({ customerId: 1, createdAt: -1 });
 orderSchema.index({ restaurantId: 1, orderStatus: 1, createdAt: -1 });
+orderSchema.index({ restaurantId: 1, orderStatus: 1, 'vendorLiveLocation.updatedAt': -1 });
 orderSchema.index(
   { customerId: 1, idempotencyKey: 1 },
   { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } }

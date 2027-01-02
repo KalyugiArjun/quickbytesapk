@@ -42,6 +42,11 @@ const siteConfigSchema = new mongoose.Schema(
     defaultCommissionRate: {
       type: Number,
       default: 10
+    },
+    // Optional self-hosted OSRM routing base URL (e.g. https://osrm.yourdomain.com)
+    osrmBaseUrl: {
+      type: String,
+      default: ''
     }
   },
   { timestamps: true }
