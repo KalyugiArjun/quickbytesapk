@@ -78,7 +78,7 @@ const extraOrigins = (process.env.ALLOWED_ORIGINS || '')
   .map((o) => o.trim())
   .filter(Boolean);
 
-const isAllowedOrigin = (origin) => {
+export const isAllowedOrigin = (origin) => {
   if (!origin) return true; // Mobile apps / non-browser clients
   if (process.env.CLIENT_URL && origin === process.env.CLIENT_URL) return true;
   if (extraOrigins.includes(origin)) return true;
@@ -91,7 +91,6 @@ const isAllowedOrigin = (origin) => {
     const host = parsed.hostname;
     if (host === 'localhost' || host === '127.0.0.1') return true;
     if (host === 'quickbytesapk.vercel.app' || host === 'thequickbites.vercel.app') return true;
-    if (host.endsWith('.vercel.app')) return true;
     if (process.env.NODE_ENV !== 'production') {
       if (host.startsWith('192.168.') || host.startsWith('10.')) {
         return true;
@@ -184,4 +183,8 @@ const startServer = async () => {
   }
 };
 
-startServer();
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+if (isDirectRun) {
+  startServer();
+}

@@ -297,6 +297,7 @@ export const sendLoginOtp = async (req, res, next) => {
     const otp = crypto.randomInt(100000, 999999).toString();
     user.loginOtpHash = crypto.createHash('sha256').update(otp).digest('hex');
     user.loginOtpExpire = new Date(Date.now() + 5 * 60 * 1000);
+    user.loginOtpAttempts = 0;
     await user.save({ validateBeforeSave: false });
 
     const hasEmailProvider = Boolean(
@@ -360,13 +361,25 @@ export const sendLoginOtp = async (req, res, next) => {
       });
     }
 
-    // Mock / dev fallback when no provider keys are set
+    // Never expose OTP in production responses when providers are missing
+    if (process.env.NODE_ENV === 'production') {
+      user.loginOtpHash = undefined;
+      user.loginOtpExpire = undefined;
+      user.loginOtpAttempts = 0;
+      await user.save({ validateBeforeSave: false });
+      return res.status(503).json({
+        success: false,
+        message: 'OTP delivery service is temporarily unavailable. Please try again later.'
+      });
+    }
+
+    // Mock / dev fallback when no provider keys are set (non-production only)
     await Promise.allSettled([dispatchEmail(), dispatchWhatsApp()]);
     return res.status(200).json({
       success: true,
       mocked: true,
       isNewUser,
-      devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
+      devOtp: otp,
       message: `Email/WhatsApp not configured yet. Dev OTP: ${otp}`,
       email: user.email
     });
@@ -388,17 +401,55 @@ export const verifyLoginOtp = async (req, res, next) => {
       });
     }
 
+    const MAX_OTP_ATTEMPTS = 5;
+    const normalizedEmail = String(email).trim().toLowerCase();
     const otpHash = crypto.createHash('sha256').update(String(otp).trim()).digest('hex');
-    const user = await User.findOne({
-      email: email.trim().toLowerCase(),
-      loginOtpHash: otpHash,
-      loginOtpExpire: { $gt: Date.now() }
-    }).select('+loginOtpHash +loginOtpExpire');
 
-    if (!user) {
+    const user = await User.findOne({ email: normalizedEmail }).select(
+      '+loginOtpHash +loginOtpExpire +loginOtpAttempts'
+    );
+
+    if (!user || !user.loginOtpHash || !user.loginOtpExpire || user.loginOtpExpire <= Date.now()) {
       return res.status(401).json({
         success: false,
-        message: 'Invalid or expired OTP. Please try again.'
+        message: 'Invalid or expired OTP. Please request a new OTP.'
+      });
+    }
+
+    if ((user.loginOtpAttempts || 0) >= MAX_OTP_ATTEMPTS) {
+      user.loginOtpHash = undefined;
+      user.loginOtpExpire = undefined;
+      user.loginOtpAttempts = 0;
+      await user.save({ validateBeforeSave: false });
+      return res.status(429).json({
+        success: false,
+        message: 'Too many invalid OTP attempts. Please request a new OTP.'
+      });
+    }
+
+    const storedBuf = Buffer.from(String(user.loginOtpHash), 'hex');
+    const providedBuf = Buffer.from(otpHash, 'hex');
+    const isMatch =
+      storedBuf.length === providedBuf.length &&
+      crypto.timingSafeEqual(storedBuf, providedBuf);
+
+    if (!isMatch) {
+      const nextAttempts = (user.loginOtpAttempts || 0) + 1;
+      if (nextAttempts >= MAX_OTP_ATTEMPTS) {
+        user.loginOtpHash = undefined;
+        user.loginOtpExpire = undefined;
+        user.loginOtpAttempts = 0;
+        await user.save({ validateBeforeSave: false });
+        return res.status(429).json({
+          success: false,
+          message: 'Too many invalid OTP attempts. OTP has been invalidated; please request a new one.'
+        });
+      }
+      user.loginOtpAttempts = nextAttempts;
+      await user.save({ validateBeforeSave: false });
+      return res.status(401).json({
+        success: false,
+        message: `Invalid OTP. ${MAX_OTP_ATTEMPTS - nextAttempts} attempt(s) remaining.`
       });
     }
 
@@ -413,6 +464,7 @@ export const verifyLoginOtp = async (req, res, next) => {
     user.isVerified = true;
     user.loginOtpHash = undefined;
     user.loginOtpExpire = undefined;
+    user.loginOtpAttempts = 0;
     await user.save({ validateBeforeSave: false });
 
     sendTokenResponse(

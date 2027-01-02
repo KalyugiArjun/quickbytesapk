@@ -78,6 +78,11 @@ const userSchema = new mongoose.Schema(
     loginOtpExpire: {
       type: Date,
       select: false
+    },
+    loginOtpAttempts: {
+      type: Number,
+      default: 0,
+      select: false
     }
   },
   { timestamps: true }
