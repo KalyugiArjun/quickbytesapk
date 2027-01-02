@@ -19,7 +19,7 @@ import {
 export const getAllRestaurants = async (req, res, next) => {
   try {
     const { search, cuisine, isPureVeg, sort, rating, lat, lng, radiusKm, openOnly, includeClosed } = req.query;
-    const query = { isApproved: true };
+    const query = { isApproved: true, verificationStatus: { $ne: 'rejected' } };
 
     const hasValidUserGeo = isValidCoordinates(lat, lng);
     const parsedRadius = Math.min(100, Math.max(0.5, Number(radiusKm) || 15));
@@ -105,8 +105,8 @@ export const getAllRestaurants = async (req, res, next) => {
 export const getRestaurantById = async (req, res, next) => {
   try {
     const restaurant = await Restaurant.findById(req.params.id);
-    if (!restaurant) {
-      return res.status(404).json({ success: false, message: 'Restaurant not found' });
+    if (!restaurant || !restaurant.isApproved) {
+      return res.status(404).json({ success: false, message: 'Restaurant not found or pending admin verification' });
     }
 
     const menuItems =
@@ -147,7 +147,11 @@ export const getVendorRestaurant = async (req, res, next) => {
       restaurant = await Restaurant.create({
         ownerId: req.user._id,
         name: `${req.user.name}'s Kitchen`,
-        email: req.user.email
+        email: req.user.email,
+        isApproved: false,
+        verificationStatus: 'pending',
+        isOpen: false,
+        isAcceptingOrders: false
       });
     }
 
@@ -203,11 +207,21 @@ export const updateRestaurant = async (req, res, next) => {
       }
     });
 
+    // Vendors cannot go live before Admin approves/verifies their stall,
+    // but they can freely fill & save all stall details and menu items.
+    if (!restaurant.isApproved || restaurant.verificationStatus !== 'verified') {
+      restaurant.isOpen = false;
+      restaurant.isAcceptingOrders = false;
+    }
+
     await restaurant.save();
 
+    const isPending = !restaurant.isApproved;
     res.status(200).json({
       success: true,
-      message: 'Stall profile & HomePage display updated!',
+      message: isPending
+        ? 'Stall details saved! Admin verification pending before going live to customers.'
+        : 'Stall profile & HomePage display updated!',
       restaurant
     });
   } catch (err) {
@@ -375,7 +389,23 @@ export const updateRestaurantStatusAdmin = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Restaurant not found' });
     }
 
-    if (isApproved !== undefined) restaurant.isApproved = Boolean(isApproved);
+    if (isApproved !== undefined) {
+      const nextApproved = Boolean(isApproved);
+      restaurant.isApproved = nextApproved;
+      if (nextApproved) {
+        restaurant.verificationStatus = 'verified';
+        if (isOpen === undefined) {
+          restaurant.isOpen = true;
+          restaurant.isAcceptingOrders = true;
+        }
+      } else {
+        if (restaurant.verificationStatus === 'verified') {
+          restaurant.verificationStatus = 'pending';
+        }
+        restaurant.isOpen = false;
+        restaurant.isAcceptingOrders = false;
+      }
+    }
     if (commissionRate !== undefined) restaurant.commissionRate = Math.max(0, Number(commissionRate) || 0);
     if (isOpen !== undefined) restaurant.isOpen = Boolean(isOpen);
     if (isFeatured !== undefined) restaurant.isFeatured = Boolean(isFeatured);

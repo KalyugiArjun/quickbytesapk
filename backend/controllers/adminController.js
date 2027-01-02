@@ -10,6 +10,7 @@ import Review from '../models/Review.js';
 import LedgerEntry from '../models/LedgerEntry.js';
 import { sendEmail } from '../utils/emailService.js';
 import { sendWhatsAppMessage, sendWhatsAppTemplate } from '../utils/whatsappService.js';
+import { pushOrderEventToUser } from '../utils/realtimeHub.js';
 
 // @desc    Admin: Get all platform users with order & spend summary
 // @route   GET /api/admin/users
@@ -429,11 +430,27 @@ export const updateVendorVerificationAdmin = async (req, res, next) => {
 
     if (verificationStatus && ['pending', 'verified', 'rejected'].includes(verificationStatus)) {
       restaurant.verificationStatus = verificationStatus;
-      if (verificationStatus === 'verified') restaurant.isApproved = true;
-      if (verificationStatus === 'rejected') restaurant.isApproved = false;
+      if (verificationStatus === 'verified') {
+        restaurant.isApproved = true;
+        restaurant.isOpen = true;
+        restaurant.isAcceptingOrders = true;
+      }
+      if (verificationStatus === 'rejected' || verificationStatus === 'pending') {
+        restaurant.isApproved = false;
+        restaurant.isOpen = false;
+        restaurant.isAcceptingOrders = false;
+      }
     }
     if (typeof isApproved === 'boolean') {
       restaurant.isApproved = isApproved;
+      if (isApproved) {
+        restaurant.verificationStatus = 'verified';
+        restaurant.isOpen = true;
+        restaurant.isAcceptingOrders = true;
+      } else {
+        restaurant.isOpen = false;
+        restaurant.isAcceptingOrders = false;
+      }
     }
     if (typeof verificationNotes === 'string') {
       restaurant.verificationNotes = verificationNotes.trim().slice(0, 300);
@@ -449,9 +466,17 @@ export const updateVendorVerificationAdmin = async (req, res, next) => {
       title: `Stall Verification: ${(restaurant.verificationStatus || 'updated').toUpperCase()}`,
       message:
         restaurant.verificationNotes ||
-        `Your stall "${restaurant.name}" verification status is now ${restaurant.verificationStatus}.`,
+        (restaurant.verificationStatus === 'verified'
+          ? `Congratulations! Your stall "${restaurant.name}" is verified and now live for customers.`
+          : `Your stall "${restaurant.name}" verification status is now ${restaurant.verificationStatus}.`),
       type: 'system',
       link: '/vendor/settings'
+    });
+
+    pushOrderEventToUser(restaurant.ownerId, 'vendor:verification', {
+      isApproved: restaurant.isApproved,
+      verificationStatus: restaurant.verificationStatus,
+      verificationNotes: restaurant.verificationNotes || ''
     });
 
     res.status(200).json({

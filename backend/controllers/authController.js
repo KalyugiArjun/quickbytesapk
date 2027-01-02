@@ -115,7 +115,11 @@ export const register = async (req, res, next) => {
         phone: (phone || '').trim() || '+91 98200 11223',
         email: normalizedEmail,
         isPureVeg: Boolean(isPureVeg),
-        openingHours: typeof openingHours === 'string' && openingHours.trim() ? openingHours.trim() : '09:00 AM - 10:30 PM'
+        openingHours: typeof openingHours === 'string' && openingHours.trim() ? openingHours.trim() : '09:00 AM - 10:30 PM',
+        isApproved: false,
+        verificationStatus: 'pending',
+        isOpen: false,
+        isAcceptingOrders: false
       };
 
       if (hasCoords) {

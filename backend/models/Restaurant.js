@@ -80,20 +80,20 @@ const restaurantSchema = new mongoose.Schema(
     },
     isOpen: {
       type: Boolean,
-      default: true
+      default: false
     },
     isAcceptingOrders: {
       type: Boolean,
-      default: true
+      default: false
     },
     isApproved: {
       type: Boolean,
-      default: true
+      default: false
     },
     verificationStatus: {
       type: String,
       enum: ['pending', 'verified', 'rejected'],
-      default: 'verified'
+      default: 'pending'
     },
     verificationNotes: {
       type: String,
