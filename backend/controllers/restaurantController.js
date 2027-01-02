@@ -17,6 +17,51 @@ import {
   formatDistance
 } from '../utils/geo.js';
 
+// Strict allowlist for public restaurant endpoints.
+// Never expose payouts, withdrawnAmount, balances, commissionRate, KYC, upiId, email, ownerId, or verificationNotes.
+export const PUBLIC_RESTAURANT_FIELDS = [
+  '_id',
+  'name',
+  'tagline',
+  'description',
+  'cuisineType',
+  'address',
+  'latitude',
+  'longitude',
+  'location',
+  'phone',
+  'bannerImage',
+  'logo',
+  'rating',
+  'totalReviews',
+  'isOpen',
+  'isAcceptingOrders',
+  'isApproved',
+  'verificationStatus',
+  'deliveryFee',
+  'minOrderValue',
+  'deliveryTimeMinutes',
+  'distanceKm',
+  'offerText',
+  'isPureVeg',
+  'isFeatured',
+  'priorityOrder',
+  'openingHours',
+  'announcement',
+  'supportsSelfPickup',
+  'hygieneVerified'
+];
+const PUBLIC_RESTAURANT_SELECT = PUBLIC_RESTAURANT_FIELDS.join(' ');
+
+export const toPublicRestaurant = (doc) => {
+  const src = doc && typeof doc.toObject === 'function' ? doc.toObject() : doc || {};
+  const out = {};
+  for (const field of PUBLIC_RESTAURANT_FIELDS) {
+    if (src[field] !== undefined) out[field] = src[field];
+  }
+  return out;
+};
+
 // @desc    Get all restaurants with filters, search, GPS bounding-box + Haversine sorting
 // @route   GET /api/restaurants
 // @access  Public
@@ -67,17 +112,18 @@ export const getAllRestaurants = async (req, res, next) => {
       sortOption = { rating: -1 };
     }
 
-    const rawRestaurants = await Restaurant.find(query).sort(sortOption);
+    const rawRestaurants = await Restaurant.find(query)
+      .select(PUBLIC_RESTAURANT_SELECT)
+      .sort(sortOption);
 
-    let restaurants = rawRestaurants;
+    let restaurants = rawRestaurants.map((rest) => toPublicRestaurant(rest));
     if (hasValidUserGeo) {
       const userLat = Number(lat);
       const userLng = Number(lng);
-      restaurants = rawRestaurants
+      restaurants = restaurants
         .filter((rest) => isValidCoordinates(rest.latitude, rest.longitude))
-        .map((rest) => {
-          const obj = rest.toObject();
-          const dist = Number(calculateHaversineKm(userLat, userLng, rest.latitude, rest.longitude).toFixed(3));
+        .map((obj) => {
+          const dist = Number(calculateHaversineKm(userLat, userLng, obj.latitude, obj.longitude).toFixed(3));
           obj.distanceKm = dist;
           obj.distanceLabel = formatDistance(dist);
           obj.distanceType = 'geographical';
@@ -108,7 +154,7 @@ export const getAllRestaurants = async (req, res, next) => {
 // @access  Public
 export const getRestaurantById = async (req, res, next) => {
   try {
-    const restaurant = await Restaurant.findById(req.params.id);
+    const restaurant = await Restaurant.findById(req.params.id).select(PUBLIC_RESTAURANT_SELECT);
     if (!restaurant || !restaurant.isApproved) {
       return res.status(404).json({ success: false, message: 'Restaurant not found or pending admin verification' });
     }
@@ -117,7 +163,7 @@ export const getRestaurantById = async (req, res, next) => {
       restaurant.isApproved && restaurant.isOpen
         ? await MenuItem.find({ restaurantId: restaurant._id, isAvailable: true })
         : [];
-    const restObj = restaurant.toObject();
+    const restObj = toPublicRestaurant(restaurant);
 
     const { lat, lng } = req.query || {};
     if (isValidCoordinates(lat, lng) && isValidCoordinates(restaurant.latitude, restaurant.longitude)) {
