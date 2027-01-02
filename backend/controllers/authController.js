@@ -4,6 +4,7 @@ import Feedback from '../models/Feedback.js';
 import { sendEmail } from '../utils/emailService.js';
 import { sendWhatsAppMessage } from '../utils/whatsappService.js';
 import { isValidCoordinates } from '../utils/geo.js';
+import { uploadBufferToCloudinary, validateImageUrlField } from '../utils/cloudinary.js';
 import crypto from 'crypto';
 
 // Helper to send token response
@@ -78,6 +79,35 @@ export const register = async (req, res, next) => {
     // Default to 'customer' unless explicit vendor role
     const userRole = role === 'vendor' ? 'vendor' : 'customer';
 
+    // Validate image URLs before creating user/stall (reject base64 payloads!)
+    let resolvedBannerUrl = '';
+    let resolvedLogoUrl = '';
+    if (userRole === 'vendor') {
+      if (bannerImage !== undefined && String(bannerImage).trim()) {
+        const bCheck = validateImageUrlField(bannerImage, 'bannerImage');
+        if (!bCheck.ok) {
+          return res.status(400).json({ success: false, message: bCheck.message });
+        }
+        resolvedBannerUrl = bCheck.value || '';
+      }
+      if (logo !== undefined && String(logo).trim()) {
+        const lCheck = validateImageUrlField(logo, 'logo');
+        if (!lCheck.ok) {
+          return res.status(400).json({ success: false, message: lCheck.message });
+        }
+        resolvedLogoUrl = lCheck.value || '';
+      }
+      // Multipart banner image upload ONLY for verified unique vendor registration
+      if (req.file && req.file.buffer) {
+        const uploaded = await uploadBufferToCloudinary(req.file.buffer, {
+          mimeType: req.file.mimetype || 'image/jpeg',
+          folder: 'thequickbites/restaurants',
+          filename: req.file.originalname || 'stall-banner.jpg'
+        });
+        resolvedBannerUrl = uploaded.url;
+      }
+    }
+
     const user = await User.create({
       name: String(name).trim(),
       email: normalizedEmail,
@@ -127,11 +157,11 @@ export const register = async (req, res, next) => {
         stallData.latitude = Number(latitude);
         stallData.longitude = Number(longitude);
       }
-      if (typeof bannerImage === 'string' && bannerImage.trim()) {
-        stallData.bannerImage = bannerImage.trim();
+      if (resolvedBannerUrl) {
+        stallData.bannerImage = resolvedBannerUrl;
       }
-      if (typeof logo === 'string' && logo.trim()) {
-        stallData.logo = logo.trim();
+      if (resolvedLogoUrl) {
+        stallData.logo = resolvedLogoUrl;
       }
 
       await Restaurant.create(stallData);
@@ -500,7 +530,13 @@ export const updateProfile = async (req, res, next) => {
     const fieldsToUpdate = {};
     if (name) fieldsToUpdate.name = name;
     if (phone) fieldsToUpdate.phone = phone;
-    if (avatar !== undefined) fieldsToUpdate.avatar = avatar;
+    if (avatar !== undefined) {
+      const avCheck = validateImageUrlField(avatar, 'avatar');
+      if (!avCheck.ok) {
+        return res.status(400).json({ success: false, message: avCheck.message });
+      }
+      fieldsToUpdate.avatar = avCheck.value !== undefined ? avCheck.value : '';
+    }
 
     const user = await User.findByIdAndUpdate(req.user.id, fieldsToUpdate, {
       new: true,

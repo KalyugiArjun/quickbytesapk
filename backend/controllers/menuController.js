@@ -1,17 +1,35 @@
 import MenuItem from '../models/MenuItem.js';
 import Restaurant from '../models/Restaurant.js';
+import { validateImageUrlField } from '../utils/cloudinary.js';
+import { isValidCoordinates, calculateHaversineKm } from '../utils/geo.js';
 
 // @desc    Get all menu items across restaurants (with optional filters & pagination)
 // @route   GET /api/menu
 // @access  Public
 export const getAllMenuItems = async (req, res, next) => {
   try {
-    const { isVeg, search, category, includeUnavailable, homeOnly, compact, page, limit } = req.query;
+    const { isVeg, search, category, includeUnavailable, homeOnly, compact, page, limit, lat, lng } = req.query;
     const filter = {};
+    const hasValidUserGeo = isValidCoordinates(lat, lng);
+    const vendorDistanceById = new Map();
 
     if (includeUnavailable !== 'true') {
       filter.isAvailable = true;
-      const activeVendors = await Restaurant.find({ isApproved: true, isOpen: true }).select('_id').lean();
+      const activeVendors = await Restaurant.find({ isApproved: true, isOpen: true })
+        .select('_id latitude longitude')
+        .lean();
+      if (hasValidUserGeo) {
+        const userLat = Number(lat);
+        const userLng = Number(lng);
+        for (const v of activeVendors) {
+          if (isValidCoordinates(v.latitude, v.longitude)) {
+            vendorDistanceById.set(
+              String(v._id),
+              calculateHaversineKm(userLat, userLng, v.latitude, v.longitude)
+            );
+          }
+        }
+      }
       filter.restaurantId = { $in: activeVendors.map((v) => v._id) };
     }
 
@@ -46,18 +64,44 @@ export const getAllMenuItems = async (req, res, next) => {
     const parsedLimit = limit ? Math.min(100, Math.max(1, Number(limit) || 20)) : 0;
     const parsedPage = page ? Math.max(1, Number(page) || 1) : 1;
 
-    let query = MenuItem.find(filter)
-      .select(projection)
-      .populate('restaurantId', restPopFields)
-      .sort({ homePriority: -1, isBestseller: -1, rating: -1, createdAt: -1 });
-
+    let items;
     let total = null;
-    if (parsedLimit > 0) {
-      total = await MenuItem.countDocuments(filter);
-      query = query.skip((parsedPage - 1) * parsedLimit).limit(parsedLimit);
-    }
+    if (hasValidUserGeo && vendorDistanceById.size > 0) {
+      // Sort ALL candidate dishes by restaurant distance BEFORE applying limit
+      // so nearby stalls' dishes are never hidden by limit=24 on Home!
+      const allItems = await MenuItem.find(filter)
+        .select(projection)
+        .populate('restaurantId', restPopFields)
+        .sort({ homePriority: -1, isBestseller: -1, rating: -1, createdAt: -1 })
+        .lean();
+      allItems.sort((a, b) => {
+        const aid = String(a.restaurantId?._id || a.restaurantId || '');
+        const bid = String(b.restaurantId?._id || b.restaurantId || '');
+        const da = vendorDistanceById.has(aid) ? vendorDistanceById.get(aid) : Infinity;
+        const db = vendorDistanceById.has(bid) ? vendorDistanceById.get(bid) : Infinity;
+        if (da !== db) return da - db;
+        return (b.homePriority || 0) - (a.homePriority || 0);
+      });
+      total = allItems.length;
+      if (parsedLimit > 0) {
+        const start = (parsedPage - 1) * parsedLimit;
+        items = allItems.slice(start, start + parsedLimit);
+      } else {
+        items = allItems;
+      }
+    } else {
+      let query = MenuItem.find(filter)
+        .select(projection)
+        .populate('restaurantId', restPopFields)
+        .sort({ homePriority: -1, isBestseller: -1, rating: -1, createdAt: -1 });
 
-    const items = await query.lean();
+      if (parsedLimit > 0) {
+        total = await MenuItem.countDocuments(filter);
+        query = query.skip((parsedPage - 1) * parsedLimit).limit(parsedLimit);
+      }
+
+      items = await query.lean();
+    }
 
     res.status(200).json({
       success: true,
@@ -145,6 +189,11 @@ export const createMenuItem = async (req, res, next) => {
       isBestseller
     } = req.body;
 
+    const imgCheck = validateImageUrlField(image, 'image');
+    if (!imgCheck.ok) {
+      return res.status(400).json({ success: false, message: imgCheck.message });
+    }
+
     const item = await MenuItem.create({
       restaurantId: restaurant._id,
       name,
@@ -152,7 +201,7 @@ export const createMenuItem = async (req, res, next) => {
       price: Math.max(1, Number(price) || 1),
       discountPrice: discountPrice ? Math.max(1, Number(discountPrice)) : null,
       portionSize: typeof portionSize === 'string' && portionSize.trim() ? portionSize.trim() : '1 Plate',
-      image: image || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80',
+      image: imgCheck.value || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80',
       isVeg: Boolean(isVeg),
       categoryName: categoryName || 'Chef Special',
       spicyLevel: spicyLevel || 'medium',
@@ -185,6 +234,13 @@ export const updateMenuItem = async (req, res, next) => {
     const restaurant = await Restaurant.findOne({ ownerId: req.user._id });
     if (!restaurant || item.restaurantId.toString() !== restaurant._id.toString()) {
       return res.status(403).json({ success: false, message: 'Not authorized to edit this item' });
+    }
+
+    if (req.body.image !== undefined) {
+      const imgCheck = validateImageUrlField(req.body.image, 'image');
+      if (!imgCheck.ok) {
+        return res.status(400).json({ success: false, message: imgCheck.message });
+      }
     }
 
     const ALLOWED_ITEM_FIELDS = [

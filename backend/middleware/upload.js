@@ -103,6 +103,47 @@ const upload = multer({
 });
 
 /**
+ * In-memory multer instance for direct Cloudinary uploads (avoids ephemeral disk writes).
+ */
+export const memoryUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB max
+  fileFilter
+});
+
+/**
+ * Validates image magic bytes on an in-memory multer file buffer.
+ */
+export const validateMemoryImage = (req, res, next) => {
+  if (!req.file) return next();
+  if (!req.file.buffer || !hasValidImageMagicBytes(req.file.buffer)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Uploaded file is not a valid image (invalid file signature).'
+    });
+  }
+  return next();
+};
+
+/**
+ * Optional single banner image parser ONLY for multipart/form-data vendor registration.
+ * Leaves standard application/json register requests untouched.
+ */
+export const optionalVendorRegisterImage = (req, res, next) => {
+  const ct = String(req.headers['content-type'] || '').toLowerCase();
+  if (!ct.startsWith('multipart/form-data')) return next();
+  return memoryUpload.single('bannerImage')(req, res, (err) => {
+    if (err) {
+      return res.status(err.statusCode || 400).json({
+        success: false,
+        message: err.message || 'Invalid image upload.'
+      });
+    }
+    return validateMemoryImage(req, res, next);
+  });
+};
+
+/**
  * Post-upload middleware verifying actual file magic bytes on disk.
  * Deletes spoofed/executable files immediately if signature check fails.
  */

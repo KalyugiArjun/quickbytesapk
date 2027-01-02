@@ -18,10 +18,11 @@ import {
 } from '../controllers/authController.js';
 import { protect, authorize } from '../middleware/auth.js';
 import { authRateLimiter } from '../middleware/security.js';
+import { optionalVendorRegisterImage } from '../middleware/upload.js';
 
 const router = express.Router();
 
-router.post('/register', authRateLimiter, register);
+router.post('/register', authRateLimiter, optionalVendorRegisterImage, register);
 router.post('/login', authRateLimiter, login);
 router.post('/login-otp/send', authRateLimiter, sendLoginOtp);
 router.post('/login-otp/verify', authRateLimiter, verifyLoginOtp);

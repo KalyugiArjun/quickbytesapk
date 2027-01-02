@@ -16,6 +16,7 @@ import {
   getBoundingBox,
   formatDistance
 } from '../utils/geo.js';
+import { validateImageUrlField } from '../utils/cloudinary.js';
 
 // Strict allowlist for public restaurant endpoints.
 // Never expose payouts, withdrawnAmount, balances, commissionRate, KYC, upiId, email, ownerId, or verificationNotes.
@@ -248,6 +249,19 @@ export const updateRestaurant = async (req, res, next) => {
       'isPureVeg', 'isFeatured', 'openingHours', 'announcement',
       'supportsSelfPickup', 'hygieneVerified', 'upiId'
     ];
+
+    if (req.body.bannerImage !== undefined) {
+      const bannerCheck = validateImageUrlField(req.body.bannerImage, 'bannerImage');
+      if (!bannerCheck.ok) {
+        return res.status(400).json({ success: false, message: bannerCheck.message });
+      }
+    }
+    if (req.body.logo !== undefined) {
+      const logoCheck = validateImageUrlField(req.body.logo, 'logo');
+      if (!logoCheck.ok) {
+        return res.status(400).json({ success: false, message: logoCheck.message });
+      }
+    }
 
     if (req.body.latitude !== undefined || req.body.longitude !== undefined) {
       const nextLat = req.body.latitude !== undefined ? req.body.latitude : restaurant.latitude;

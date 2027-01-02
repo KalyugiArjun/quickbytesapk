@@ -1,4 +1,5 @@
 import Category from '../models/Category.js';
+import { validateImageUrlField } from '../utils/cloudinary.js';
 
 // @desc    Get all categories
 // @route   GET /api/categories
@@ -26,9 +27,13 @@ export const getCategories = async (req, res, next) => {
 export const createCategory = async (req, res, next) => {
   try {
     const { name, image, description, displayOrder } = req.body;
+    const imgCheck = validateImageUrlField(image, 'image');
+    if (!imgCheck.ok) {
+      return res.status(400).json({ success: false, message: imgCheck.message });
+    }
     const category = await Category.create({
       name,
-      image,
+      image: imgCheck.value !== undefined ? imgCheck.value : image,
       description,
       displayOrder: displayOrder || 0
     });
@@ -48,6 +53,12 @@ export const createCategory = async (req, res, next) => {
 // @access  Private (Admin only)
 export const updateCategory = async (req, res, next) => {
   try {
+    if (req.body.image !== undefined) {
+      const imgCheck = validateImageUrlField(req.body.image, 'image');
+      if (!imgCheck.ok) {
+        return res.status(400).json({ success: false, message: imgCheck.message });
+      }
+    }
     const category = await Category.findByIdAndUpdate(req.params.id, req.body, {
       new: true,
       runValidators: true
