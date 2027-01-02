@@ -7,7 +7,7 @@ import { isValidCoordinates } from '../utils/geo.js';
 import crypto from 'crypto';
 
 // Helper to send token response
-const sendTokenResponse = (user, statusCode, res, message = 'Success') => {
+const sendTokenResponse = (user, statusCode, res, message = 'Success', extra = {}) => {
   const token = user.getSignedJwtToken();
 
   const userObj = {
@@ -27,7 +27,8 @@ const sendTokenResponse = (user, statusCode, res, message = 'Success') => {
     success: true,
     message,
     token,
-    user: userObj
+    user: userObj,
+    ...extra
   });
 };
 
@@ -180,19 +181,49 @@ export const login = async (req, res, next) => {
 export const sendLoginOtp = async (req, res, next) => {
   try {
     const { email, password } = req.body;
-    if (!email) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) {
       return res.status(400).json({
         success: false,
-        message: 'Please provide your registered email address'
+        message: 'Please provide a valid email address'
       });
     }
 
-    const user = await User.findOne({ email: email.trim().toLowerCase() }).select('+password');
+    let user = await User.findOne({ email: cleanEmail }).select('+password');
+    let isNewUser = false;
+
     if (!user) {
-      return res.status(401).json({
-        success: false,
-        message: 'No account found with this email address'
+      // Do not auto-create an account if caller attempted a password (e.g., typo on Admin Portal login)
+      if (password) {
+        return res.status(401).json({
+          success: false,
+          message: 'No account found with this email address'
+        });
+      }
+
+      const derivedName =
+        cleanEmail
+          .split('@')[0]
+          .replace(/[._+-]+/g, ' ')
+          .trim()
+          .split(' ')
+          .filter(Boolean)
+          .map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase())
+          .join(' ')
+          .slice(0, 50) || 'QuickBite Customer';
+
+      user = await User.create({
+        name: derivedName,
+        email: cleanEmail,
+        password: crypto.randomBytes(24).toString('hex'),
+        phone: '',
+        role: 'customer',
+        isVerified: false,
+        addresses: []
       });
+      isNewUser = true;
+    } else if (user.isVerified === false) {
+      isNewUser = true;
     }
 
     // Admin accounts ALWAYS require password verification
@@ -291,10 +322,10 @@ export const sendLoginOtp = async (req, res, next) => {
       return res.status(200).json({
         success: true,
         mocked: false,
-        message:
-          hasWhatsAppProvider && user.phone
-            ? '6-digit OTP is on its way to your Email & WhatsApp!'
-            : '6-digit OTP is on its way to your email!',
+        isNewUser,
+        message: isNewUser
+          ? '6-digit OTP sent to your email! Verify to join TheQuickBites.'
+          : '6-digit OTP is on its way to your email!',
         email: user.email
       });
     }
@@ -304,6 +335,7 @@ export const sendLoginOtp = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       mocked: true,
+      isNewUser,
       devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
       message: `Email/WhatsApp not configured yet. Dev OTP: ${otp}`,
       email: user.email
@@ -347,11 +379,19 @@ export const verifyLoginOtp = async (req, res, next) => {
       });
     }
 
+    const wasNewUser = user.isVerified === false;
+    user.isVerified = true;
     user.loginOtpHash = undefined;
     user.loginOtpExpire = undefined;
     await user.save({ validateBeforeSave: false });
 
-    sendTokenResponse(user, 200, res, `Welcome back, ${user.name}!`);
+    sendTokenResponse(
+      user,
+      200,
+      res,
+      wasNewUser ? 'Welcome to TheQuickBites!' : `Welcome back, ${user.name}!`,
+      { isNewUser: wasNewUser }
+    );
   } catch (err) {
     next(err);
   }
