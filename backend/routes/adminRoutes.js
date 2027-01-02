@@ -11,6 +11,7 @@ import {
   getAllPayoutsAdmin,
   updatePayoutStatusAdmin,
   getLedgerEntriesAdmin,
+  reconcileDirectLedgerAdmin,
   getVendorsKycAdmin,
   updateVendorVerificationAdmin,
   testWhatsAppAdmin
@@ -30,6 +31,7 @@ router.post('/broadcast', protect, authorize('admin'), broadcastNotificationAdmi
 router.get('/payouts', protect, authorize('admin'), getAllPayoutsAdmin);
 router.patch('/payouts/:restaurantId/:payoutId', protect, authorize('admin'), updatePayoutStatusAdmin);
 router.get('/ledger', protect, authorize('admin'), getLedgerEntriesAdmin);
+router.post('/ledger/reconcile-direct', protect, authorize('admin'), reconcileDirectLedgerAdmin);
 router.get('/vendors-kyc', protect, authorize('admin'), getVendorsKycAdmin);
 router.patch('/vendors/:id/verify', protect, authorize('admin'), updateVendorVerificationAdmin);
 router.post('/whatsapp-test', protect, authorize('admin'), testWhatsAppAdmin);

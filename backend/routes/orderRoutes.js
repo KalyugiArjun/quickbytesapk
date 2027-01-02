@@ -6,6 +6,7 @@ import {
   updateOrderStatus,
   acceptOrder,
   rejectOrder,
+  markOrderPaymentReceived,
   updateVendorDeliveryLocation,
   getOrderDeliveryLocation,
   verifyDeliveryOtpAndComplete,
@@ -27,6 +28,8 @@ router.get('/admin/all', protect, authorize('admin'), getAllOrdersAdmin);
 // Dedicated vendor-managed delivery endpoints
 router.post('/:id/accept', protect, authorize('vendor'), acceptOrder);
 router.post('/:id/reject', protect, authorize('vendor'), rejectOrder);
+router.patch('/:id/payment-received', protect, authorize('vendor', 'admin'), markOrderPaymentReceived);
+router.post('/:id/payment-received', protect, authorize('vendor', 'admin'), markOrderPaymentReceived);
 router.patch('/:id/location', protect, authorize('vendor'), updateVendorDeliveryLocation);
 router.get('/:id/location', protect, getOrderDeliveryLocation);
 router.post('/:id/verify-delivery-otp', protect, authorize('vendor'), verifyDeliveryOtpAndComplete);

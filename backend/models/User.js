@@ -56,6 +56,7 @@ const userSchema = new mongoose.Schema(
         type: { type: String, enum: ['credit', 'debit'], required: true },
         amount: { type: Number, required: true },
         note: { type: String, default: '' },
+        refId: { type: String, default: undefined },
         createdAt: { type: Date, default: Date.now }
       }
     ],

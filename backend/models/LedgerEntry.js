@@ -27,19 +27,25 @@ const ledgerEntrySchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ['order_credit', 'order_refund', 'payout_debit', 'adjustment'],
+      enum: ['order_credit', 'commission_due', 'order_refund', 'payout_debit', 'adjustment'],
       required: true
+    },
+    paymentCollection: {
+      type: String,
+      enum: ['vendor_direct', 'platform'],
+      default: 'platform'
     },
     // Detailed financial breakdown (all computed server-side)
     grossFoodAmount: { type: Number, default: 0 },
     packagingCharges: { type: Number, default: 0 },
     restaurantDiscount: { type: Number, default: 0 },
     platformDiscount: { type: Number, default: 0 },
-    commissionRate: { type: Number, default: 10 },
+    commissionRate: { type: Number, default: 0 },
     platformCommission: { type: Number, default: 0 },
     commissionTax: { type: Number, default: 0 },
+    commissionOwed: { type: Number, default: 0 },
     refundDeduction: { type: Number, default: 0 },
-    netAmount: { type: Number, required: true }, // + for credit, - for debit/refund
+    netAmount: { type: Number, required: true }, // + for platform payout credit, - for debit/commission owed/refund
     note: { type: String, default: '' }
   },
   {

@@ -137,7 +137,7 @@ const restaurantSchema = new mongoose.Schema(
     },
     commissionRate: {
       type: Number,
-      default: 10 // 10% platform commission
+      default: 0 // Free launch (0%); configurable via Admin or DEFAULT_COMMISSION_RATE env var
     },
     isPureVeg: {
       type: Boolean,

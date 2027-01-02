@@ -4,7 +4,6 @@ import MenuItem from '../models/MenuItem.js';
 import User from '../models/User.js';
 import Notification from '../models/Notification.js';
 import Coupon from '../models/Coupon.js';
-import LedgerEntry from '../models/LedgerEntry.js';
 import OrderStatusHistory from '../models/OrderStatusHistory.js';
 import { sendEmail } from '../utils/emailService.js';
 import { sendWhatsAppMessage } from '../utils/whatsappService.js';
@@ -18,6 +17,11 @@ import {
 import jwt from 'jsonwebtoken';
 import { registerSseClient, pushOrderEventToUser } from '../utils/realtimeHub.js';
 import { runInTransaction } from '../utils/dbTransaction.js';
+import {
+  isOnlinePaymentsEnabled,
+  isDirectToVendorPayment,
+  recordDeliveredOrderLedger
+} from '../utils/ledgerService.js';
 
 // Allowed order status state machine transitions
 export const ALLOWED_STATUS_TRANSITIONS = {
@@ -110,8 +114,18 @@ export const createOrder = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Your cart is empty' });
     }
 
-    const allowedPaymentMethods = ['COD', 'CARD', 'UPI', 'WALLET'];
+    const allowedPaymentMethods = isOnlinePaymentsEnabled()
+      ? ['COD', 'CARD', 'UPI', 'WALLET']
+      : ['COD', 'UPI'];
+    if (typeof paymentMethod === 'string' && paymentMethod.trim() && !allowedPaymentMethods.includes(paymentMethod)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Only Cash on Delivery (COD) and Pay to Vendor by UPI on Delivery are available right now.'
+      });
+    }
     const safePaymentMethod = allowedPaymentMethods.includes(paymentMethod) ? paymentMethod : 'COD';
+    const paymentCollection =
+      safePaymentMethod === 'COD' || safePaymentMethod === 'UPI' ? 'vendor_direct' : 'platform';
 
     const restaurant = await Restaurant.findById(restaurantId);
     if (!restaurant) {
@@ -334,6 +348,7 @@ export const createOrder = async (req, res, next) => {
               deliveryType: deliveryType === 'pickup' ? 'pickup' : 'delivery',
               deliveryAddress: safeDeliveryAddress,
               paymentMethod: safePaymentMethod,
+              paymentCollection,
               paymentStatus,
               orderStatus: 'placed',
               orderNotes: orderNotes || '',
@@ -504,7 +519,7 @@ export const getOrderById = async (req, res, next) => {
   try {
     const order = await Order.findById(req.params.id)
       .select('+deliveryOtpEnc')
-      .populate('restaurantId', 'name logo bannerImage phone address rating latitude longitude')
+      .populate('restaurantId', 'name logo bannerImage phone address rating latitude longitude upiId')
       .populate('customerId', 'name email phone');
 
     if (!order) {
@@ -532,6 +547,10 @@ export const getOrderById = async (req, res, next) => {
     const orderJson = order.toObject();
     delete orderJson.deliveryOtpHash;
     delete orderJson.deliveryOtpEnc;
+    // Expose vendor's own UPI ID only for direct-to-vendor UPI payment on delivery
+    if (order.paymentMethod === 'UPI' && order.restaurantId?.upiId) {
+      orderJson.vendorUpiId = order.restaurantId.upiId;
+    }
     // Decrypt & expose delivery OTP ONLY to the owning customer
     if (isCustomerOwner && order.deliveryOtpEnc && !order.deliveryOtpVerified) {
       const plainOtp = decryptOtpForCustomer(order.deliveryOtpEnc);
@@ -614,30 +633,11 @@ export const updateOrderStatus = async (req, res, next) => {
       };
     }
 
-    // Only mark COD orders as paid upon delivery; online/UPI orders remain pending until payment gateway verification
+    // Only mark COD orders as paid upon delivery; direct UPI stays pending until vendor explicitly marks payment received
     if (status === 'delivered' && order.paymentMethod === 'COD') {
       order.paymentStatus = 'paid';
-    }
-    // Refund customer wallet immediately if Vendor/Admin cancels/rejects a WALLET-paid order
-    if ((status === 'cancelled' || status === 'rejected') && order.paymentMethod === 'WALLET' && order.paymentStatus === 'paid') {
-      await User.findByIdAndUpdate(order.customerId, {
-        $inc: { walletBalance: order.totalAmount },
-        $push: {
-          walletTransactions: {
-            $each: [
-              {
-                type: 'credit',
-                amount: order.totalAmount,
-                note: `Refund for rejected/cancelled order #${order.orderNumber}`,
-                createdAt: new Date()
-              }
-            ],
-            $position: 0,
-            $slice: 30
-          }
-        }
-      });
-      order.paymentStatus = 'refunded';
+      order.paymentReceivedAt = order.paymentReceivedAt || new Date();
+      order.paymentReceivedBy = order.paymentReceivedBy || req.user._id || req.user.id;
     }
     if (status === 'cancelled' || status === 'rejected') {
       order.cancellationReason =
@@ -649,13 +649,87 @@ export const updateOrderStatus = async (req, res, next) => {
       order.driverInfo = driverInfo;
     }
 
-    order.statusHistory.push({
+    const historyEntry = {
       status,
       timestamp: new Date(),
       comment: comment || order.cancellationReason || `Status updated to ${status.replace('_', ' ')}`
-    });
+    };
 
-    await order.save();
+    // Atomic one-time wallet refund on Vendor reject or Admin/Vendor cancel (prevents double refund under concurrency)
+    const shouldRefundWallet =
+      (status === 'cancelled' || status === 'rejected') &&
+      order.paymentMethod === 'WALLET' &&
+      order.paymentStatus === 'paid';
+
+    if (shouldRefundWallet) {
+      const refundRef = `refund-${order._id}`;
+      const refunded = await runInTransaction(async (session) => {
+        const opts = session ? { session } : {};
+        const lockedOrder = await Order.findOneAndUpdate(
+          {
+            _id: order._id,
+            paymentMethod: 'WALLET',
+            paymentStatus: 'paid',
+            orderStatus: previousStatus
+          },
+          {
+            $set: {
+              orderStatus: status,
+              paymentStatus: 'refunded',
+              refundedAt: new Date(),
+              refundRef,
+              cancellationReason: order.cancellationReason,
+              vendorLiveLocation: order.vendorLiveLocation
+            },
+            $push: { statusHistory: historyEntry }
+          },
+          { new: true, ...opts }
+        );
+        if (!lockedOrder) return null;
+
+        await User.findOneAndUpdate(
+          {
+            _id: order.customerId,
+            'walletTransactions.refId': { $ne: refundRef }
+          },
+          {
+            $inc: { walletBalance: order.totalAmount },
+            $push: {
+              walletTransactions: {
+                $each: [
+                  {
+                    type: 'credit',
+                    amount: order.totalAmount,
+                    note: `Refund for ${status === 'rejected' ? 'rejected' : 'cancelled'} order #${order.orderNumber}`,
+                    refId: refundRef,
+                    createdAt: new Date()
+                  }
+                ],
+                $position: 0,
+                $slice: 30
+              }
+            }
+          },
+          opts
+        );
+        return lockedOrder;
+      });
+
+      if (!refunded) {
+        return res.status(409).json({
+          success: false,
+          message: 'Order was already updated or refunded.'
+        });
+      }
+      order.paymentStatus = 'refunded';
+      order.refundedAt = refunded.refundedAt;
+      order.refundRef = refunded.refundRef;
+      order.statusHistory = refunded.statusHistory;
+    } else {
+      order.statusHistory.push(historyEntry);
+      await order.save();
+    }
+
     await recordAudit(
       order._id,
       previousStatus,
@@ -665,41 +739,10 @@ export const updateOrderStatus = async (req, res, next) => {
     );
 
     // Record immutable financial ledger entry when an order is delivered
+    // (COD / direct-UPI recorded as commission_due, NEVER as positive payout balance)
     if (status === 'delivered') {
-      try {
-        const restForLedger = await Restaurant.findById(order.restaurantId).select('commissionRate').lean();
-        const grossFoodAmount = Number(order.subtotal || order.totalAmount || 0);
-        const packagingCharges = Number(order.packagingCharges || 0);
-        const restaurantDiscount = Number(order.restaurantDiscount || 0);
-        const platformDiscount = Number(order.platformDiscount || 0);
-        const commissionRate = Number(restForLedger?.commissionRate ?? 10);
-        const taxableBase = Math.max(0, grossFoodAmount - restaurantDiscount);
-        const platformCommission = Number(((taxableBase * commissionRate) / 100).toFixed(2));
-        const commissionTax = 0; // Configurable GST on platform fee if applicable
-        const netAmount = Number(
-          (grossFoodAmount + packagingCharges - restaurantDiscount - platformCommission - commissionTax).toFixed(2)
-        );
-        await LedgerEntry.create({
-          restaurantId: order.restaurantId,
-          orderId: order._id,
-          orderNumber: order.orderNumber,
-          type: 'order_credit',
-          grossFoodAmount,
-          packagingCharges,
-          restaurantDiscount,
-          platformDiscount,
-          commissionRate,
-          platformCommission,
-          commissionTax,
-          refundDeduction: 0,
-          netAmount,
-          note: `Order #${order.orderNumber} delivered`
-        });
-      } catch (ledgerErr) {
-        if (ledgerErr?.code !== 11000) {
-          console.error('Ledger entry creation error:', ledgerErr.message);
-        }
-      }
+      const restForLedger = await Restaurant.findById(order.restaurantId).select('commissionRate').lean();
+      await recordDeliveredOrderLedger(order, restForLedger);
     }
 
     // Create customer notification (show "ACCEPTED" clearly when vendor confirms!)
@@ -746,7 +789,7 @@ export const updateOrderStatus = async (req, res, next) => {
     const custUser = populatedUpdatedOrder?.customerId;
     const stallName = populatedUpdatedOrder?.restaurantId?.name || 'TheQuickBites Stall';
     const statusLabel = status.replace(/_/g, ' ').toUpperCase();
-    const cancelNote = status === 'cancelled' && order.cancellationReason ? `\nReason: ${order.cancellationReason}` : '';
+    const cancelNote = (status === 'cancelled' || status === 'rejected') && order.cancellationReason ? `\nReason: ${order.cancellationReason}` : '';
     const refundNote = order.paymentStatus === 'refunded' ? '\nWallet refund has been credited automatically.' : '';
 
     if (custUser?.email) {
@@ -759,7 +802,7 @@ export const updateOrderStatus = async (req, res, next) => {
             <h2 style="color: #123524; margin: 0 0 8px 0;">Order #${order.orderNumber} — ${statusLabel}</h2>
             <p>Hi ${custUser.name || 'Customer'},</p>
             <p>Your order from <strong>${stallName}</strong> has been updated to <strong>${statusLabel}</strong>.</p>
-            ${status === 'cancelled' && order.cancellationReason ? `<p><strong>Reason:</strong> ${order.cancellationReason}</p>` : ''}
+            ${(status === 'cancelled' || status === 'rejected') && order.cancellationReason ? `<p><strong>Reason:</strong> ${order.cancellationReason}</p>` : ''}
             ${order.paymentStatus === 'refunded' ? `<p style="color: #16A34A;"><strong>Wallet Refund:</strong> ₹${Number(order.totalAmount || 0).toFixed(2)} refunded automatically.</p>` : ''}
           </div>
         `
@@ -879,8 +922,13 @@ export const cancelOrder = async (req, res, next) => {
     }
 
     const previousCancelStatus = order.orderStatus;
-    order.orderStatus = 'cancelled';
-    order.vendorLiveLocation = {
+    const cancelReasonText = reason || 'Cancelled by customer';
+    const cancelHistoryEntry = {
+      status: 'cancelled',
+      timestamp: new Date(),
+      comment: cancelReasonText
+    };
+    const emptyLiveLoc = {
       latitude: null,
       longitude: null,
       heading: null,
@@ -889,36 +937,101 @@ export const cancelOrder = async (req, res, next) => {
       recordedAt: null,
       updatedAt: null
     };
-    order.cancellationReason = reason || 'Cancelled by customer';
-    order.statusHistory.push({
-      status: 'cancelled',
-      timestamp: new Date(),
-      comment: reason || 'Cancelled by customer'
-    });
 
-    // Refund wallet only if actually paid via wallet
+    // Atomic conditional transition + one-time wallet refund (prevents double refund under concurrency)
     if (order.paymentMethod === 'WALLET' && order.paymentStatus === 'paid') {
-      await User.findByIdAndUpdate(order.customerId, {
-        $inc: { walletBalance: order.totalAmount },
-        $push: {
-          walletTransactions: {
-            $each: [
-              {
-                type: 'credit',
-                amount: order.totalAmount,
-                note: `Refund for cancelled order #${order.orderNumber}`,
-                createdAt: new Date()
+      const refundRef = `refund-${order._id}`;
+      const refunded = await runInTransaction(async (session) => {
+        const opts = session ? { session } : {};
+        const lockedOrder = await Order.findOneAndUpdate(
+          {
+            _id: order._id,
+            paymentMethod: 'WALLET',
+            paymentStatus: 'paid',
+            orderStatus: { $in: ['placed', 'confirmed'] }
+          },
+          {
+            $set: {
+              orderStatus: 'cancelled',
+              paymentStatus: 'refunded',
+              refundedAt: new Date(),
+              refundRef,
+              cancellationReason: cancelReasonText,
+              vendorLiveLocation: emptyLiveLoc
+            },
+            $push: { statusHistory: cancelHistoryEntry }
+          },
+          { new: true, ...opts }
+        );
+        if (!lockedOrder) return null;
+
+        await User.findOneAndUpdate(
+          {
+            _id: order.customerId,
+            'walletTransactions.refId': { $ne: refundRef }
+          },
+          {
+            $inc: { walletBalance: order.totalAmount },
+            $push: {
+              walletTransactions: {
+                $each: [
+                  {
+                    type: 'credit',
+                    amount: order.totalAmount,
+                    note: `Refund for cancelled order #${order.orderNumber}`,
+                    refId: refundRef,
+                    createdAt: new Date()
+                  }
+                ],
+                $position: 0,
+                $slice: 30
               }
-            ],
-            $position: 0,
-            $slice: 30
-          }
-        }
+            }
+          },
+          opts
+        );
+        return lockedOrder;
       });
+
+      if (!refunded) {
+        return res.status(400).json({
+          success: false,
+          message: 'Order is already cancelled or refunded.'
+        });
+      }
+      order.orderStatus = 'cancelled';
       order.paymentStatus = 'refunded';
+      order.cancellationReason = cancelReasonText;
+      order.refundedAt = refunded.refundedAt;
+      order.refundRef = refunded.refundRef;
+      order.statusHistory = refunded.statusHistory;
+    } else {
+      const locked = await Order.findOneAndUpdate(
+        {
+          _id: order._id,
+          orderStatus: { $in: ['placed', 'confirmed'] }
+        },
+        {
+          $set: {
+            orderStatus: 'cancelled',
+            cancellationReason: cancelReasonText,
+            vendorLiveLocation: emptyLiveLoc
+          },
+          $push: { statusHistory: cancelHistoryEntry }
+        },
+        { new: true }
+      );
+      if (!locked) {
+        return res.status(400).json({
+          success: false,
+          message: 'Order can no longer be cancelled.'
+        });
+      }
+      order.orderStatus = 'cancelled';
+      order.cancellationReason = cancelReasonText;
+      order.statusHistory = locked.statusHistory;
     }
 
-    await order.save();
     await recordAudit(order._id, previousCancelStatus, 'cancelled', req.user, order.cancellationReason);
 
     const populatedCancelled = await Order.findById(order._id)
@@ -1032,6 +1145,91 @@ export const rejectOrder = async (req, res, next) => {
   const reason = (req.body?.reason || req.body?.cancellationReason || 'Rejected by vendor').toString().trim();
   req.body = { ...(req.body || {}), status: 'rejected', cancellationReason: reason, comment: reason };
   return updateOrderStatus(req, res, next);
+};
+
+// @desc    Vendor/Admin marks direct-to-vendor COD or UPI payment as received
+// @route   PATCH /api/orders/:id/payment-received (alias POST)
+// @access  Private (Vendor, Admin)
+export const markOrderPaymentReceived = async (req, res, next) => {
+  try {
+    const order = await Order.findById(req.params.id);
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+
+    if (req.user.role === 'vendor') {
+      const vendorRestaurant = await Restaurant.findOne({ ownerId: req.user._id }).select('_id');
+      if (!vendorRestaurant || order.restaurantId.toString() !== vendorRestaurant._id.toString()) {
+        return res.status(403).json({ success: false, message: 'Not authorized to update payment for this order' });
+      }
+    }
+
+    if (order.orderStatus === 'cancelled' || order.orderStatus === 'rejected') {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot mark payment received for a cancelled or rejected order.'
+      });
+    }
+
+    if (String(order.paymentMethod || '').toUpperCase() !== 'UPI') {
+      return res.status(400).json({
+        success: false,
+        message: 'Only direct-to-vendor UPI orders can be marked received via this endpoint.'
+      });
+    }
+
+    if (order.paymentStatus === 'paid') {
+      return res.status(200).json({
+        success: true,
+        alreadyPaid: true,
+        message: 'Payment already marked as received.',
+        order
+      });
+    }
+
+    order.paymentStatus = 'paid';
+    order.paymentReceivedAt = new Date();
+    order.paymentReceivedBy = req.user._id || req.user.id;
+    order.statusHistory.push({
+      status: order.orderStatus,
+      timestamp: new Date(),
+      comment: `${order.paymentMethod} payment marked received directly by vendor`
+    });
+    await order.save();
+    await recordAudit(
+      order._id,
+      order.orderStatus,
+      order.orderStatus,
+      req.user,
+      `${order.paymentMethod} payment marked received by vendor`
+    );
+
+    const populated = await Order.findById(order._id)
+      .populate('customerId', 'name email phone')
+      .populate('restaurantId', 'name logo phone address ownerId upiId');
+    pushOrderEventToUser(order.customerId, 'order:updated', {
+      order: populated || order,
+      paymentStatus: 'paid'
+    });
+    const restOwnerId = populated?.restaurantId?.ownerId;
+    if (restOwnerId) {
+      pushOrderEventToUser(restOwnerId, 'order:updated', {
+        order: populated || order,
+        paymentStatus: 'paid'
+      });
+    }
+
+    const safeOrder = order.toObject();
+    delete safeOrder.deliveryOtpHash;
+    delete safeOrder.deliveryOtpEnc;
+    return res.status(200).json({
+      success: true,
+      message: `${order.paymentMethod} payment marked as received!`,
+      order: safeOrder
+    });
+  } catch (err) {
+    next(err);
+  }
 };
 
 // @desc    Update active vendor live GPS location while delivering an order
@@ -1251,6 +1449,8 @@ export const verifyDeliveryOtpAndComplete = async (req, res, next) => {
     };
     if (order.paymentMethod === 'COD') {
       order.paymentStatus = 'paid';
+      order.paymentReceivedAt = order.paymentReceivedAt || new Date();
+      order.paymentReceivedBy = order.paymentReceivedBy || req.user._id || req.user.id;
     }
     order.statusHistory.push({
       status: 'delivered',
@@ -1260,35 +1460,8 @@ export const verifyDeliveryOtpAndComplete = async (req, res, next) => {
     await order.save();
     await recordAudit(order._id, previousStatus, 'delivered', req.user, 'Verified via delivery OTP');
 
-    // Create immutable financial ledger entry (idempotent via unique partial index)
-    try {
-      const grossFoodAmount = Number(order.subtotal || order.totalAmount || 0);
-      const packagingCharges = Number(order.packagingCharges || 0);
-      const restaurantDiscount = Number(order.restaurantDiscount || 0);
-      const platformDiscount = Number(order.platformDiscount || 0);
-      const commissionRate = Number(vendorRestaurant.commissionRate ?? 10);
-      const taxableBase = Math.max(0, grossFoodAmount - restaurantDiscount);
-      const platformCommission = Number(((taxableBase * commissionRate) / 100).toFixed(2));
-      const netAmount = Number((grossFoodAmount + packagingCharges - restaurantDiscount - platformCommission).toFixed(2));
-      await LedgerEntry.create({
-        restaurantId: order.restaurantId,
-        orderId: order._id,
-        orderNumber: order.orderNumber,
-        type: 'order_credit',
-        grossFoodAmount,
-        packagingCharges,
-        restaurantDiscount,
-        platformDiscount,
-        commissionRate,
-        platformCommission,
-        commissionTax: 0,
-        refundDeduction: 0,
-        netAmount,
-        note: `Order #${order.orderNumber} delivered (OTP verified)`
-      });
-    } catch (ledgerErr) {
-      if (ledgerErr?.code !== 11000) console.error('Ledger creation error:', ledgerErr.message);
-    }
+    // Record immutable financial ledger entry (idempotent via unique partial index)
+    await recordDeliveredOrderLedger(order, vendorRestaurant, 'OTP verified');
 
     await Notification.create({
       userId: order.customerId,

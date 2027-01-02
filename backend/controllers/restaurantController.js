@@ -7,6 +7,10 @@ import User from '../models/User.js';
 import Notification from '../models/Notification.js';
 import LedgerEntry from '../models/LedgerEntry.js';
 import {
+  computeVendorFinancialSummary,
+  resolveCommissionRate
+} from '../utils/ledgerService.js';
+import {
   isValidCoordinates,
   calculateHaversineKm,
   getBoundingBox,
@@ -242,12 +246,9 @@ export const requestVendorPayout = async (req, res, next) => {
     const completedOrders = await Order.find({
       restaurantId: restaurant._id,
       orderStatus: 'delivered'
-    });
-    const grossRevenue = completedOrders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
-    const commissionRate = Number(restaurant.commissionRate ?? 10);
-    const netEarnings = Number((grossRevenue * (1 - commissionRate / 100)).toFixed(2));
-    const withdrawnAmount = Number(restaurant.withdrawnAmount || 0);
-    const availableBalance = Math.max(0, Number((netEarnings - withdrawnAmount).toFixed(2)));
+    }).lean();
+    const fin = computeVendorFinancialSummary(restaurant, completedOrders);
+    const availableBalance = fin.availableBalance;
 
     const requestedAmount = Number(req.body?.amount);
     if (!Number.isFinite(requestedAmount) || requestedAmount <= 0) {
@@ -260,10 +261,12 @@ export const requestVendorPayout = async (req, res, next) => {
       });
     }
 
-    const accountLabel =
-      typeof req.body?.accountLabel === 'string' && req.body.accountLabel.trim()
-        ? req.body.accountLabel.trim()
-        : 'Linked UPI / Bank Account';
+    const rawLabel =
+      (typeof req.body?.accountLabel === 'string' && req.body.accountLabel.trim()) ||
+      (typeof req.body?.upiId === 'string' && req.body.upiId.trim()) ||
+      restaurant.upiId ||
+      '';
+    const accountLabel = rawLabel || 'Linked UPI / Bank Account';
 
     const rawPayoutKey = req.body?.idempotencyKey || req.headers?.['idempotency-key'];
     const cleanPayoutKey =
@@ -294,6 +297,7 @@ export const requestVendorPayout = async (req, res, next) => {
       createdAt: new Date()
     };
 
+    const withdrawnAmount = Number(restaurant.withdrawnAmount || 0);
     restaurant.withdrawnAmount = Number((withdrawnAmount + payoutEntry.amount).toFixed(2));
     restaurant.payouts.unshift(payoutEntry);
     await restaurant.save();
@@ -304,6 +308,7 @@ export const requestVendorPayout = async (req, res, next) => {
         restaurantId: restaurant._id,
         payoutId: payoutEntry.payoutId,
         type: 'payout_debit',
+        paymentCollection: 'platform',
         netAmount: -payoutEntry.amount,
         note: `Withdrawal requested to ${accountLabel}`
       });
@@ -318,7 +323,10 @@ export const requestVendorPayout = async (req, res, next) => {
       message: `₹${payoutEntry.amount.toFixed(0)} payout processed!`,
       payout: payoutEntry,
       withdrawnAmount: restaurant.withdrawnAmount,
-      availableBalance: Math.max(0, Number((netEarnings - restaurant.withdrawnAmount).toFixed(2))),
+      availableBalance: Math.max(
+        0,
+        Number((fin.platformCreditTotal - restaurant.withdrawnAmount - fin.commissionOwed).toFixed(2))
+      ),
       payouts: restaurant.payouts
     });
   } catch (err) {
@@ -336,34 +344,50 @@ export const getAllRestaurantsAdmin = async (req, res, next) => {
       .sort({ priorityOrder: -1, createdAt: -1 })
       .lean();
 
-    const orderAgg = await Order.aggregate([
-      {
-        $group: {
-          _id: '$restaurantId',
-          totalOrders: { $sum: 1 },
-          completedOrders: {
-            $sum: { $cond: [{ $eq: ['$orderStatus', 'delivered'] }, 1, 0] }
-          },
-          grossRevenue: {
-            $sum: { $cond: [{ $eq: ['$orderStatus', 'delivered'] }, '$totalAmount', 0] }
+    const [orderAgg, deliveredOrders] = await Promise.all([
+      Order.aggregate([
+        {
+          $group: {
+            _id: '$restaurantId',
+            totalOrders: { $sum: 1 },
+            completedOrders: {
+              $sum: { $cond: [{ $eq: ['$orderStatus', 'delivered'] }, 1, 0] }
+            },
+            grossRevenue: {
+              $sum: { $cond: [{ $eq: ['$orderStatus', 'delivered'] }, '$totalAmount', 0] }
+            }
           }
         }
-      }
+      ]),
+      Order.find({ orderStatus: 'delivered' })
+        .select('restaurantId totalAmount subtotal restaurantDiscount packagingCharges paymentMethod paymentCollection')
+        .lean()
     ]);
     const statsMap = new Map(orderAgg.map((o) => [String(o._id), o]));
+    const deliveredByRest = new Map();
+    for (const d of deliveredOrders) {
+      const k = String(d.restaurantId);
+      if (!deliveredByRest.has(k)) deliveredByRest.set(k, []);
+      deliveredByRest.get(k).push(d);
+    }
 
     const enriched = restaurants.map((r) => {
       const s = statsMap.get(String(r._id)) || { totalOrders: 0, completedOrders: 0, grossRevenue: 0 };
-      const rate = Number(r.commissionRate ?? 10);
-      const commissionEarned = Number(((s.grossRevenue * rate) / 100).toFixed(2));
-      const netEarnings = Number((s.grossRevenue - commissionEarned).toFixed(2));
+      const fin = computeVendorFinancialSummary(r, deliveredByRest.get(String(r._id)) || []);
       return {
         ...r,
+        commissionRate: fin.commissionRate,
         totalOrders: s.totalOrders,
         completedOrders: s.completedOrders,
-        grossRevenue: Number(s.grossRevenue.toFixed(2)),
-        commissionEarned,
-        netEarnings
+        grossRevenue: fin.grossRevenue,
+        directCollectionRevenue: fin.directCollectionRevenue,
+        platformCollectedGross: fin.platformCollectedGross,
+        commissionEarned: fin.commissionPaid,
+        commissionOwed: fin.commissionOwed,
+        netEarnings: fin.netEarnings,
+        rawBalance: fin.rawBalance,
+        overdrawnAmount: fin.overdrawnAmount,
+        availableBalance: fin.availableBalance
       };
     });
 

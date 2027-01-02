@@ -30,7 +30,8 @@ import {
   createOrder,
   getOrderById,
   updateOrderStatus,
-  cancelOrder
+  cancelOrder,
+  verifyDeliveryOtpAndComplete
 } from '../controllers/orderController.js';
 import {
   toggleAvailability,
@@ -134,6 +135,10 @@ beforeEach(async () => {
   const rest1 = await Restaurant.create({
     ownerId: vendor1._id,
     name: 'Rest One',
+    isApproved: true,
+    verificationStatus: 'verified',
+    isOpen: true,
+    isAcceptingOrders: true,
     deliveryFee: 40,
     deliveryTimeMinutes: 25
   });
@@ -141,6 +146,10 @@ beforeEach(async () => {
   const rest2 = await Restaurant.create({
     ownerId: vendor2._id,
     name: 'Rest Two',
+    isApproved: true,
+    verificationStatus: 'verified',
+    isOpen: true,
+    isAcceptingOrders: true,
     deliveryFee: 50,
     deliveryTimeMinutes: 30
   });
@@ -299,58 +308,86 @@ describe('Fix 1: Server-side order pricing calculation', () => {
   });
 });
 
+const completeViaOtp = async (orderId, customer, vendor) => {
+  const custView = await callController(getOrderById, {
+    user: { ...customer.toObject(), id: String(customer._id) },
+    params: { id: orderId }
+  });
+  const otp = custView.body.order.deliveryOtp;
+  assert.ok(otp, 'Customer should receive a 4-digit deliveryOtp before delivery completion');
+  return callController(verifyDeliveryOtpAndComplete, {
+    user: vendor,
+    params: { id: orderId },
+    body: { otp }
+  });
+};
+
 describe('Fix 2: Online/UPI payment status stays pending until verified', () => {
   it('marks UPI, CARD, and COD orders as pending', async () => {
-    const { rest1, dish1, customerA } = fixtures;
+    const prevOnline = process.env.ENABLE_ONLINE_PAYMENTS;
+    process.env.ENABLE_ONLINE_PAYMENTS = 'true';
+    try {
+      const { rest1, dish1, customerA } = fixtures;
 
-    for (const method of ['UPI', 'CARD', 'COD']) {
-      const { statusCode, body } = await callController(createOrder, {
-        user: customerA,
-        body: {
-          restaurantId: rest1._id,
-          items: [{ menuItemId: dish1._id, quantity: 1 }],
-          deliveryAddress: { street: '123', city: 'Mumbai', zipCode: '400001', phone: '9999999999' },
-          paymentMethod: method
-        }
-      });
-      assert.equal(statusCode, 201);
-      assert.equal(body.order.paymentStatus, 'pending', `${method} should start as pending`);
+      for (const method of ['UPI', 'CARD', 'COD']) {
+        const { statusCode, body } = await callController(createOrder, {
+          user: customerA,
+          body: {
+            restaurantId: rest1._id,
+            items: [{ menuItemId: dish1._id, quantity: 1 }],
+            deliveryAddress: { street: '123', city: 'Mumbai', zipCode: '400001', phone: '9999999999' },
+            paymentMethod: method
+          }
+        });
+        assert.equal(statusCode, 201);
+        assert.equal(body.order.paymentStatus, 'pending', `${method} should start as pending`);
+      }
+    } finally {
+      if (prevOnline === undefined) delete process.env.ENABLE_ONLINE_PAYMENTS;
+      else process.env.ENABLE_ONLINE_PAYMENTS = prevOnline;
     }
   });
 
   it('deducts server-calculated total from WALLET and rejects tampered low balance bypass', async () => {
-    const { rest1, dish1, customerA, customerB } = fixtures;
+    const prevOnline = process.env.ENABLE_ONLINE_PAYMENTS;
+    process.env.ENABLE_ONLINE_PAYMENTS = 'true';
+    try {
+      const { rest1, dish1, customerA, customerB } = fixtures;
 
-    // Server total for 1x dish1 (250) with Zero Hidden Charges = 250
-    const okRes = await callController(createOrder, {
-      user: customerA,
-      body: {
-        restaurantId: rest1._id,
-        items: [{ menuItemId: dish1._id, quantity: 1 }],
-        totalAmount: 1, // ignored
-        deliveryAddress: { street: '123', city: 'Mumbai', zipCode: '400001', phone: '9999999999' },
-        paymentMethod: 'WALLET'
-      }
-    });
-    assert.equal(okRes.statusCode, 201);
-    assert.equal(okRes.body.order.paymentStatus, 'paid');
-    const updatedA = await User.findById(customerA._id);
-    assert.equal(updatedA.walletBalance, 1000 - 250);
+      // Server total for 1x dish1 (250) with Zero Hidden Charges = 250
+      const okRes = await callController(createOrder, {
+        user: customerA,
+        body: {
+          restaurantId: rest1._id,
+          items: [{ menuItemId: dish1._id, quantity: 1 }],
+          totalAmount: 1, // ignored
+          deliveryAddress: { street: '123', city: 'Mumbai', zipCode: '400001', phone: '9999999999' },
+          paymentMethod: 'WALLET'
+        }
+      });
+      assert.equal(okRes.statusCode, 201);
+      assert.equal(okRes.body.order.paymentStatus, 'paid');
+      const updatedA = await User.findById(customerA._id);
+      assert.equal(updatedA.walletBalance, 1000 - 250);
 
-    // customerB only has 100, cannot bypass by sending totalAmount: 1
-    const failRes = await callController(createOrder, {
-      user: customerB,
-      body: {
-        restaurantId: rest1._id,
-        items: [{ menuItemId: dish1._id, quantity: 1 }],
-        totalAmount: 1,
-        deliveryAddress: { street: '123', city: 'Mumbai', zipCode: '400001', phone: '9999999999' },
-        paymentMethod: 'WALLET'
-      }
-    });
-    assert.equal(failRes.statusCode, 400);
-    const updatedB = await User.findById(customerB._id);
-    assert.equal(updatedB.walletBalance, 100);
+      // customerB only has 100, cannot bypass by sending totalAmount: 1
+      const failRes = await callController(createOrder, {
+        user: customerB,
+        body: {
+          restaurantId: rest1._id,
+          items: [{ menuItemId: dish1._id, quantity: 1 }],
+          totalAmount: 1,
+          deliveryAddress: { street: '123', city: 'Mumbai', zipCode: '400001', phone: '9999999999' },
+          paymentMethod: 'WALLET'
+        }
+      });
+      assert.equal(failRes.statusCode, 400);
+      const updatedB = await User.findById(customerB._id);
+      assert.equal(updatedB.walletBalance, 100);
+    } finally {
+      if (prevOnline === undefined) delete process.env.ENABLE_ONLINE_PAYMENTS;
+      else process.env.ENABLE_ONLINE_PAYMENTS = prevOnline;
+    }
   });
 
   it('does not auto-mark UPI order as paid on delivery, only COD', async () => {
@@ -368,13 +405,16 @@ describe('Fix 2: Online/UPI payment status stays pending until verified', () => 
       })
     ).body.order;
 
-    for (const nextStatus of ['confirmed', 'preparing', 'out_for_delivery', 'delivered']) {
+    for (const nextStatus of ['confirmed', 'preparing', 'out_for_delivery']) {
       await callController(updateOrderStatus, {
         user: vendor1,
         params: { id: upiOrder._id },
         body: { status: nextStatus }
       });
     }
+    const upiDelivered = await completeViaOtp(upiOrder._id, customerA, vendor1);
+    assert.equal(upiDelivered.statusCode, 200);
+    assert.equal(upiDelivered.body.order.orderStatus, 'delivered');
     const freshUpi = await Order.findById(upiOrder._id);
     assert.equal(freshUpi.paymentStatus, 'pending');
 
@@ -390,13 +430,16 @@ describe('Fix 2: Online/UPI payment status stays pending until verified', () => 
       })
     ).body.order;
 
-    for (const nextStatus of ['confirmed', 'preparing', 'out_for_delivery', 'delivered']) {
+    for (const nextStatus of ['confirmed', 'preparing', 'out_for_delivery']) {
       await callController(updateOrderStatus, {
         user: vendor1,
         params: { id: codOrder._id },
         body: { status: nextStatus }
       });
     }
+    const codDelivered = await completeViaOtp(codOrder._id, customerA, vendor1);
+    assert.equal(codDelivered.statusCode, 200);
+    assert.equal(codDelivered.body.order.orderStatus, 'delivered');
     const freshCod = await Order.findById(codOrder._id);
     assert.equal(freshCod.paymentStatus, 'paid');
   });
@@ -515,8 +558,8 @@ describe('Fix 4: Strict order status transitions', () => {
       400
     );
 
-    // Valid step-by-step sequence
-    for (const s of ['confirmed', 'preparing', 'out_for_delivery', 'delivered']) {
+    // Valid step-by-step sequence (delivery completed via OTP flow)
+    for (const s of ['confirmed', 'preparing', 'out_for_delivery']) {
       const r = await callController(updateOrderStatus, {
         user: vendor1,
         params: { id: order._id },
@@ -525,6 +568,9 @@ describe('Fix 4: Strict order status transitions', () => {
       assert.equal(r.statusCode, 200);
       assert.equal(r.body.order.orderStatus, s);
     }
+    const deliveredRes = await completeViaOtp(order._id, customerA, vendor1);
+    assert.equal(deliveredRes.statusCode, 200);
+    assert.equal(deliveredRes.body.order.orderStatus, 'delivered');
 
     // Cannot transition after delivered
     assert.equal(
@@ -537,35 +583,76 @@ describe('Fix 4: Strict order status transitions', () => {
     );
   });
 
-  it('blocks double cancellation and refunds wallet only once', async () => {
-    const { rest1, dish1, customerA } = fixtures;
+  it('blocks vendor from marking a delivery order delivered without OTP', async () => {
+    const { rest1, dish1, customerA, vendor1 } = fixtures;
     const order = (
       await callController(createOrder, {
         user: customerA,
         body: {
           restaurantId: rest1._id,
           items: [{ menuItemId: dish1._id, quantity: 1 }],
+          deliveryType: 'delivery',
           deliveryAddress: { street: '123', city: 'Mumbai', zipCode: '400001', phone: '9999999999' },
-          paymentMethod: 'WALLET'
+          paymentMethod: 'COD'
         }
       })
     ).body.order;
 
-    const first = await callController(cancelOrder, {
-      user: customerA,
-      params: { id: order._id },
-      body: { reason: 'Changed mind' }
-    });
-    assert.equal(first.statusCode, 200);
-    assert.equal((await User.findById(customerA._id)).walletBalance, 1000);
+    for (const s of ['confirmed', 'preparing', 'out_for_delivery']) {
+      const r = await callController(updateOrderStatus, {
+        user: vendor1,
+        params: { id: order._id },
+        body: { status: s }
+      });
+      assert.equal(r.statusCode, 200);
+    }
 
-    const second = await callController(cancelOrder, {
-      user: customerA,
+    const bypass = await callController(updateOrderStatus, {
+      user: vendor1,
       params: { id: order._id },
-      body: { reason: 'Double cancel' }
+      body: { status: 'delivered' }
     });
-    assert.equal(second.statusCode, 400);
-    assert.equal((await User.findById(customerA._id)).walletBalance, 1000);
+    assert.equal(bypass.statusCode, 400);
+    assert.match(bypass.body.message, /OTP/i);
+    assert.equal((await Order.findById(order._id)).orderStatus, 'out_for_delivery');
+  });
+
+  it('blocks double cancellation and refunds wallet only once', async () => {
+    const prevOnline = process.env.ENABLE_ONLINE_PAYMENTS;
+    process.env.ENABLE_ONLINE_PAYMENTS = 'true';
+    try {
+      const { rest1, dish1, customerA } = fixtures;
+      const order = (
+        await callController(createOrder, {
+          user: customerA,
+          body: {
+            restaurantId: rest1._id,
+            items: [{ menuItemId: dish1._id, quantity: 1 }],
+            deliveryAddress: { street: '123', city: 'Mumbai', zipCode: '400001', phone: '9999999999' },
+            paymentMethod: 'WALLET'
+          }
+        })
+      ).body.order;
+
+      const first = await callController(cancelOrder, {
+        user: customerA,
+        params: { id: order._id },
+        body: { reason: 'Changed mind' }
+      });
+      assert.equal(first.statusCode, 200);
+      assert.equal((await User.findById(customerA._id)).walletBalance, 1000);
+
+      const second = await callController(cancelOrder, {
+        user: customerA,
+        params: { id: order._id },
+        body: { reason: 'Double cancel' }
+      });
+      assert.equal(second.statusCode, 400);
+      assert.equal((await User.findById(customerA._id)).walletBalance, 1000);
+    } finally {
+      if (prevOnline === undefined) delete process.env.ENABLE_ONLINE_PAYMENTS;
+      else process.env.ENABLE_ONLINE_PAYMENTS = prevOnline;
+    }
   });
 });
 
@@ -892,25 +979,32 @@ describe('Phase 6 & 7: Zero Hidden Charges & Closed-Stall Order Guard', () => {
 
 describe('Phase 8: Secure Order Management (Idempotency & Ready Lifecycle)', () => {
   it('prevents duplicate order submission and double wallet debit via idempotencyKey', async () => {
-    const key = `idem-test-${Date.now()}`;
-    const payload = {
-      restaurantId: fixtures.rest1._id,
-      items: [{ menuItemId: fixtures.dish1._id, quantity: 1 }],
-      deliveryAddress: { street: '123 Main', city: 'Lucknow', zipCode: '226010', phone: '9999999999' },
-      paymentMethod: 'WALLET',
-      idempotencyKey: key
-    };
+    const prevOnline = process.env.ENABLE_ONLINE_PAYMENTS;
+    process.env.ENABLE_ONLINE_PAYMENTS = 'true';
+    try {
+      const key = `idem-test-${Date.now()}`;
+      const payload = {
+        restaurantId: fixtures.rest1._id,
+        items: [{ menuItemId: fixtures.dish1._id, quantity: 1 }],
+        deliveryAddress: { street: '123 Main', city: 'Lucknow', zipCode: '226010', phone: '9999999999' },
+        paymentMethod: 'WALLET',
+        idempotencyKey: key
+      };
 
-    const first = await callController(createOrder, { user: fixtures.customerA, body: payload });
-    assert.equal(first.statusCode, 201);
+      const first = await callController(createOrder, { user: fixtures.customerA, body: payload });
+      assert.equal(first.statusCode, 201);
 
-    const second = await callController(createOrder, { user: fixtures.customerA, body: payload });
-    assert.equal(second.statusCode, 200);
-    assert.equal(second.body.idempotent, true);
-    assert.equal(second.body.order._id.toString(), first.body.order._id.toString());
+      const second = await callController(createOrder, { user: fixtures.customerA, body: payload });
+      assert.equal(second.statusCode, 200);
+      assert.equal(second.body.idempotent, true);
+      assert.equal(second.body.order._id.toString(), first.body.order._id.toString());
 
-    const updatedUser = await User.findById(fixtures.customerA._id);
-    assert.equal(updatedUser.walletBalance, 1000 - 250);
+      const updatedUser = await User.findById(fixtures.customerA._id);
+      assert.equal(updatedUser.walletBalance, 1000 - 250);
+    } finally {
+      if (prevOnline === undefined) delete process.env.ENABLE_ONLINE_PAYMENTS;
+      else process.env.ENABLE_ONLINE_PAYMENTS = prevOnline;
+    }
   });
 
   it('supports placed -> confirmed -> preparing -> ready -> delivered lifecycle', async () => {
@@ -925,7 +1019,7 @@ describe('Phase 8: Secure Order Management (Idempotency & Ready Lifecycle)', () 
     });
     const orderId = created.body.order._id.toString();
 
-    for (const nextStatus of ['confirmed', 'preparing', 'ready', 'delivered']) {
+    for (const nextStatus of ['confirmed', 'preparing', 'ready']) {
       const stepRes = await callController(updateOrderStatus, {
         user: fixtures.vendor1,
         params: { id: orderId },
@@ -934,6 +1028,9 @@ describe('Phase 8: Secure Order Management (Idempotency & Ready Lifecycle)', () 
       assert.equal(stepRes.statusCode, 200);
       assert.equal(stepRes.body.order.orderStatus, nextStatus);
     }
+    const deliveredRes = await completeViaOtp(orderId, fixtures.customerA, fixtures.vendor1);
+    assert.equal(deliveredRes.statusCode, 200);
+    assert.equal(deliveredRes.body.order.orderStatus, 'delivered');
   });
 });
 

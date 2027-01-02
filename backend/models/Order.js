@@ -102,10 +102,32 @@ const orderSchema = new mongoose.Schema(
       enum: ['COD', 'CARD', 'UPI', 'WALLET'],
       default: 'COD'
     },
+    paymentCollection: {
+      type: String,
+      enum: ['vendor_direct', 'platform'],
+      default: 'vendor_direct'
+    },
     paymentStatus: {
       type: String,
       enum: ['pending', 'paid', 'failed', 'refunded'],
       default: 'pending'
+    },
+    paymentReceivedAt: {
+      type: Date,
+      default: null
+    },
+    paymentReceivedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null
+    },
+    refundedAt: {
+      type: Date,
+      default: null
+    },
+    refundRef: {
+      type: String,
+      default: undefined
     },
     orderStatus: {
       type: String,

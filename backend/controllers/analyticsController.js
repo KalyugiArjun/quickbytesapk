@@ -2,6 +2,10 @@ import Order from '../models/Order.js';
 import Restaurant from '../models/Restaurant.js';
 import User from '../models/User.js';
 import MenuItem from '../models/MenuItem.js';
+import {
+  computeVendorFinancialSummary,
+  resolveCommissionRate
+} from '../utils/ledgerService.js';
 
 // @desc    Vendor Analytics (Sales, orders, top dishes)
 // @route   GET /api/analytics/vendor
@@ -15,24 +19,23 @@ export const getVendorAnalytics = async (req, res, next) => {
 
     const [orders, totalMenuItems] = await Promise.all([
       Order.find({ restaurantId: restaurant._id })
-        .select('orderNumber orderStatus totalAmount subtotal items createdAt paymentMethod')
+        .select('orderNumber orderStatus totalAmount subtotal restaurantDiscount packagingCharges items createdAt paymentMethod paymentCollection paymentStatus')
         .sort({ createdAt: -1 })
         .lean(),
       MenuItem.countDocuments({ restaurantId: restaurant._id })
     ]);
     const totalOrders = orders.length;
     const completedOrders = orders.filter(o => o.orderStatus === 'delivered');
-    const cancelledOrders = orders.filter(o => o.orderStatus === 'cancelled');
-    const activeOrders = orders.filter(o => !['delivered', 'cancelled'].includes(o.orderStatus));
+    const cancelledOrders = orders.filter(o => o.orderStatus === 'cancelled' || o.orderStatus === 'rejected');
+    const activeOrders = orders.filter(o => !['delivered', 'cancelled', 'rejected'].includes(o.orderStatus));
 
-    const totalRevenue = Number(
-      completedOrders.reduce((acc, curr) => acc + (Number(curr.totalAmount) || 0), 0).toFixed(2)
-    );
-    const commissionRate = Number(restaurant.commissionRate ?? 10);
-    const commissionPaid = Number(((totalRevenue * commissionRate) / 100).toFixed(2));
-    const netEarnings = Number((totalRevenue - commissionPaid).toFixed(2));
-    const withdrawnAmount = Number(restaurant.withdrawnAmount || 0);
-    const availableBalance = Math.max(0, Number((netEarnings - withdrawnAmount).toFixed(2)));
+    const fin = computeVendorFinancialSummary(restaurant, completedOrders);
+    const totalRevenue = fin.grossRevenue;
+    const commissionRate = fin.commissionRate;
+    const commissionPaid = fin.commissionPaid;
+    const netEarnings = fin.netEarnings;
+    const withdrawnAmount = fin.withdrawnAmount;
+    const availableBalance = fin.availableBalance;
 
     // Item popularity calculation
     const itemSales = {};
@@ -192,10 +195,15 @@ export const getVendorAnalytics = async (req, res, next) => {
       success: true,
       stats: {
         totalRevenue,
+        directCollectionRevenue: fin.directCollectionRevenue,
+        platformCollectedGross: fin.platformCollectedGross,
         commissionRate,
         commissionPaid,
+        commissionOwed: fin.commissionOwed,
         netEarnings,
         withdrawnAmount,
+        rawBalance: fin.rawBalance,
+        overdrawnAmount: fin.overdrawnAmount,
         availableBalance,
         totalOrders,
         activeOrdersCount: activeOrders.length,
@@ -244,7 +252,7 @@ export const getAdminAnalytics = async (req, res, next) => {
     const totalOrders = allOrders.length;
     const completedOrders = allOrders.filter((o) => o.orderStatus === 'delivered');
     const activeOrders = allOrders.filter(
-      (o) => !['delivered', 'cancelled'].includes(o.orderStatus)
+      (o) => !['delivered', 'cancelled', 'rejected'].includes(o.orderStatus)
     );
 
     const grossMerchandiseValue = Number(
@@ -258,7 +266,7 @@ export const getAdminAnalytics = async (req, res, next) => {
         _id: v._id,
         name: v.name,
         logo: v.logo,
-        commissionRate: Number(v.commissionRate ?? 10),
+        commissionRate: resolveCommissionRate(v),
         priorityOrder: Number(v.priorityOrder ?? 100),
         isApproved: Boolean(v.isApproved),
         isOpen: Boolean(v.isOpen),
@@ -288,12 +296,32 @@ export const getAdminAnalytics = async (req, res, next) => {
       }
     }
 
-    const vendorEarningsBreakdown = Array.from(vendorStatsMap.values()).map((v) => ({
-      ...v,
-      grossRevenue: Number(v.grossRevenue.toFixed(2)),
-      commissionEarned: Number(v.commissionEarned.toFixed(2)),
-      netEarnings: Number(v.netEarnings.toFixed(2))
-    }));
+    const deliveredByRest = new Map();
+    for (const o of completedOrders) {
+      const k = String(o.restaurantId);
+      if (!deliveredByRest.has(k)) deliveredByRest.set(k, []);
+      deliveredByRest.get(k).push(o);
+    }
+
+    const vendorEarningsBreakdown = Array.from(vendorStatsMap.values()).map((v) => {
+      const restDoc = vendorMap.get(String(v._id));
+      const fin = computeVendorFinancialSummary(restDoc, deliveredByRest.get(String(v._id)) || []);
+      return {
+        ...v,
+        grossRevenue: Number(v.grossRevenue.toFixed(2)),
+        commissionEarned: Number(v.commissionEarned.toFixed(2)),
+        netEarnings: Number(v.netEarnings.toFixed(2)),
+        directCollectionRevenue: fin.directCollectionRevenue,
+        commissionOwed: fin.commissionOwed,
+        withdrawnAmount: fin.withdrawnAmount,
+        rawBalance: fin.rawBalance,
+        overdrawnAmount: fin.overdrawnAmount,
+        availableBalance: fin.availableBalance
+      };
+    });
+    const totalOverdrawnAmount = Number(
+      vendorEarningsBreakdown.reduce((sum, v) => sum + (Number(v.overdrawnAmount) || 0), 0).toFixed(2)
+    );
 
     const recentOrders = await Order.find()
       .populate('customerId', 'name email phone')
@@ -316,7 +344,8 @@ export const getAdminAnalytics = async (req, res, next) => {
         completedOrdersCount: completedOrders.length,
         activeOrdersCount: activeOrders.length,
         grossMerchandiseValue,
-        platformCommissionEarned: Number(platformCommissionEarned.toFixed(2))
+        platformCommissionEarned: Number(platformCommissionEarned.toFixed(2)),
+        totalOverdrawnAmount
       },
       vendorEarningsBreakdown,
       recentOrders

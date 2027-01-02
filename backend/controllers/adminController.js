@@ -11,6 +11,7 @@ import LedgerEntry from '../models/LedgerEntry.js';
 import { sendEmail } from '../utils/emailService.js';
 import { sendWhatsAppMessage, sendWhatsAppTemplate } from '../utils/whatsappService.js';
 import { pushOrderEventToUser } from '../utils/realtimeHub.js';
+import { appendLegacyDirectCorrectionEntries } from '../utils/ledgerService.js';
 
 // @desc    Admin: Get all platform users with order & spend summary
 // @route   GET /api/admin/users
@@ -390,6 +391,30 @@ export const getLedgerEntriesAdmin = async (req, res, next) => {
       success: true,
       count: entries.length,
       entries
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Admin: Append-only correction entries for legacy direct-to-vendor (COD/UPI) credits
+//          Pass { dryRun: true } (or ?dryRun=true) to preview without inserting anything.
+// @route   POST /api/admin/ledger/reconcile-direct
+// @access  Private (Admin)
+export const reconcileDirectLedgerAdmin = async (req, res, next) => {
+  try {
+    const restaurantId = req.body?.restaurantId || req.query?.restaurantId || undefined;
+    const dryRun =
+      req.body?.dryRun === true ||
+      req.body?.dryRun === 'true' ||
+      req.query?.dryRun === 'true';
+    const result = await appendLegacyDirectCorrectionEntries({ restaurantId, dryRun });
+    res.status(200).json({
+      success: true,
+      message: dryRun
+        ? `Dry run complete: would add ${result.wouldCreateCount} correcting ledger entr${result.wouldCreateCount === 1 ? 'y' : 'ies'} (${result.skippedCount} skipped). Nothing was written.`
+        : `Added ${result.createdCount} correcting ledger entr${result.createdCount === 1 ? 'y' : 'ies'} (${result.skippedCount} skipped). Old entries untouched.`,
+      ...result
     });
   } catch (err) {
     next(err);
